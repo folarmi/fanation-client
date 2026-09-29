@@ -9,6 +9,13 @@
 //   - polls                                 (the toolbar's poll button swaps in
 //                                            PollComposer, as CommentBox swapped
 //                                            in <Poll />)
+//
+// `initialFiles`: lets a caller open the composer already holding files the
+// person picked BEFORE it existed — e.g. the feed's compact camera icon opens
+// its own hidden file input directly (a real, synchronous click — guaranteed
+// to open the OS dialog on the first try) and only mounts this composer once
+// something's been picked, instead of opening an empty composer and hoping a
+// second click on its OWN camera icon reaches a hidden input in time.
 //   - scheduling: the calendar button switches the composer to "schedule for
 //     later" — pick a date and time and the button becomes "Schedule post"
 //   - the exact request:  POST contents
@@ -27,7 +34,7 @@
 // Self-contained (`onClose` / `onPosted`), so it can sit inline in the feed or
 // be dropped inside a modal.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/lib/ui";
 import { useCustomMutation } from "@/hooks/api/use-api";
 import { useUploadFiles } from "@/hooks/useUploadFiles"; // port from the old project if it isn't in the new one yet
@@ -57,12 +64,15 @@ export function PostComposer({
   onPosted,
   initialMode = "post",
   initialScheduling = false,
+  initialFiles,
 }: {
   onClose: () => void;
   onPosted?: () => void;
   initialMode?: "post" | "poll";
   /** Open with "schedule for later" already switched on. */
   initialScheduling?: boolean;
+  /** Files already picked before this composer existed — see the note above. */
+  initialFiles?: File[];
 }) {
   const notify = useNotify();
   const invalidate = useInvalidateContent();
@@ -77,6 +87,14 @@ export function PostComposer({
   const [eventDate, setEventDate] = useState(""); // "YYYY-MM-DD", local
   const [eventTime, setEventTime] = useState(""); // "HH:mm", local
   const { files, addFiles, removeFile, clear, totalMB } = useFileQueue();
+
+  // Runs once, on mount — this composer is only ever created fresh (the feed
+  // unmounts it entirely by rendering the compact card again), so there's no
+  // risk of re-adding the same files on a later re-render.
+  useEffect(() => {
+    if (initialFiles?.length) addFiles(initialFiles);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const { mentionableUsers, isLoading: mentionUsersLoading } =
     useMentionUsers();

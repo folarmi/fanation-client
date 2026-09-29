@@ -715,6 +715,42 @@
 //   );
 // }
 
+// src/components/post-card/PostComposer.tsx
+//
+// The new design's version of the old CommentBox in its top-level-post form
+// (no `commentId`). Carried over from it:
+//   - text with @mention autocomplete       (useMentions / MentionDropdown)
+//   - attachments, with the 10MB / 50MB rules and PostUploader's file types
+//   - drag-and-drop onto the composer       (PostUploader had it)
+//   - voice notes                           (VoiceRecorderModal)
+//   - polls                                 (the toolbar's poll button swaps in
+//                                            PollComposer, as CommentBox swapped
+//                                            in <Poll />)
+//
+// `initialFiles`: lets a caller open the composer already holding files the
+// person picked BEFORE it existed — e.g. the feed's compact camera icon opens
+// its own hidden file input directly (a real, synchronous click — guaranteed
+// to open the OS dialog on the first try) and only mounts this composer once
+// something's been picked, instead of opening an empty composer and hoping a
+// second click on its OWN camera icon reaches a hidden input in time.
+//   - scheduling: the calendar button switches the composer to "schedule for
+//     later" — pick a date and time and the button becomes "Schedule post"
+//   - the exact request:  POST contents
+//       { message, mentions, scheduledFor, mediaFiles, mediaType }
+//     where `scheduledFor` is null for a normal post, or the picked local time
+//     as a UTC ISO string (combineDateAndTimeToISO, unchanged).
+//
+// Two improvements over CommentBox:
+//   - your text and attachments are only cleared once the post actually
+//     succeeds, so a failed request doesn't eat what you wrote
+//   - a half-filled schedule is blocked. In CommentBox, switching to schedule
+//     mode and leaving the date or time empty produced scheduledFor = null,
+//     so the post was published IMMEDIATELY. Now both must be set, and the
+//     moment must still be in the future.
+//
+// Self-contained (`onClose` / `onPosted`), so it can sit inline in the feed or
+// be dropped inside a modal.
+
 import { useEffect, useRef, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { CREATORS, LIVE_TITLES, useAppStore } from "@/lib/core";
@@ -738,6 +774,7 @@ import { useAppSelector } from "@/services/hook";
 import { RootState } from "@/services/store";
 import { CreatorUser } from "@/utils/types";
 import type { RawContent } from "@/lib/adapters/content";
+import { ACCEPT_ATTR } from "@/hooks/useFileQueue";
 import { PostComposer } from "@/components/post-composer";
 import { PollGlyph } from "@/components/toolbar-icons";
 import { InfiniteLoader } from "@/components/infinite-loader";
@@ -1026,6 +1063,11 @@ export default function FeedPage() {
   const [composer, setComposer] = useState<null | "post" | "poll" | "schedule">(
     null,
   );
+  // Files picked from the compact card's camera/video icons, BEFORE the
+  // composer exists — see the note in PostComposer.tsx for why this beats
+  // opening an empty composer and hoping its own camera icon gets a second click.
+  const [pickedFiles, setPickedFiles] = useState<File[]>([]);
+  const quickFileInputRef = useRef<HTMLInputElement>(null);
 
   // Real feed data. This replaces the old `const feed = S.feed();` mock read —
   // `S` (useAppStore) is still used below for everything that's genuinely
@@ -1195,7 +1237,11 @@ export default function FeedPage() {
               <PostComposer
                 initialMode={composer === "poll" ? "poll" : "post"}
                 initialScheduling={composer === "schedule"}
-                onClose={() => setComposer(null)}
+                initialFiles={pickedFiles}
+                onClose={() => {
+                  setComposer(null);
+                  setPickedFiles([]);
+                }}
               />
             ) : (
               <div className="card" style={{ padding: 16 }}>
@@ -1211,18 +1257,40 @@ export default function FeedPage() {
                 </div>
                 <div className="row between" style={{ marginTop: 12 }}>
                   <div className="row gap16 muted">
+                    {/* Hidden and shared by both camera and video — one file input
+                      already accepts both (see PostToolbar), so there's no reason
+                      for two dialogs. A REAL, synchronous click — this is what
+                      guarantees the OS dialog opens on the first try. */}
+                    <input
+                      ref={quickFileInputRef}
+                      type="file"
+                      multiple
+                      accept={ACCEPT_ATTR}
+                      style={{ display: "none" }}
+                      onChange={(e) => {
+                        const chosen = Array.from(e.target.files ?? []);
+                        if (chosen.length) {
+                          setPickedFiles(chosen);
+                          setComposer("post");
+                        }
+                        e.target.value = ""; // allow picking the same file again later
+                      }}
+                    />
                     {["camera", "play", "gift", "cal"].map((i) => (
                       <span
                         key={i}
                         style={{ cursor: "pointer" }}
-                        // camera/play open the composer; cal opens it with scheduling
-                        // on. gift (paid posts) isn't built yet, so it keeps opening
-                        // the existing compose modal exactly as before.
-                        onClick={() =>
-                          i === "gift"
-                            ? S.openModal("compose")
-                            : setComposer(i === "cal" ? "schedule" : "post")
-                        }
+                        // camera/video open the OS file picker directly — the
+                        // composer only opens once something's actually chosen.
+                        // cal opens the (empty) composer with scheduling on. gift
+                        // (paid posts) isn't built yet, so it keeps opening the
+                        // existing compose modal exactly as before.
+                        onClick={() => {
+                          if (i === "camera" || i === "play")
+                            quickFileInputRef.current?.click();
+                          else if (i === "gift") S.openModal("compose");
+                          else setComposer("schedule"); // cal
+                        }}
                       >
                         <Icon n={i} s={19} solid />
                       </span>
