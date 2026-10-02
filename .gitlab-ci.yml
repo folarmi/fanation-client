@@ -19,17 +19,9 @@ build:
     - |
       echo "Running Build..."
 
-      echo "--- ENV_FILE path ---"
       echo "$ENV_FILE"
-
-      echo "--- Does ENV_FILE path exist? ---"
-      ls -la "$ENV_FILE" 2>/dev/null || echo "PATH DOES NOT EXIST"
-
-      echo "--- ENV_FILE contents (key names only) ---"
-      grep -o '^[^=]*' "$ENV_FILE" 2>/dev/null || echo "COULD NOT READ FILE"
-
-      cp "$ENV_FILE" .env
-
+      echo "$ENV_FILE" > .env
+      
       DOCKER_BUILDKIT=1 docker build \
         --secret id=envfile,src=.env \
         -t $DOCKER_REGISTRY \
