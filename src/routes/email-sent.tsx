@@ -78,7 +78,7 @@ export default function EmailSent() {
               )}
             </div>
 
-            {email && (
+            {email && emailType !== "Reset" && (
               <button
                 type="button"
                 className="btn btn-ghost btn-block"
