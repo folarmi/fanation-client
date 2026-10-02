@@ -102,6 +102,7 @@ export interface AppState {
   hide(id: string): void;
   mute(handle: string): void;
   block(handle: string): void;
+  unblock(handle: string): void;
   report(id: string, reason: string): void;
   addComment(id: string, text: string): void;
   addPost(p: {
@@ -395,6 +396,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
       "Undo",
       () => set((s) => ({ blocked: drop(s.blocked, handle) })),
     );
+  },
+
+  unblock: (handle) => {
+    set((s) => ({ blocked: drop(s.blocked, handle) }));
+    get().toast(`@${handle} unblocked`, "ok");
   },
 
   // POST /reports
