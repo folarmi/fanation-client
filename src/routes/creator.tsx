@@ -7,7 +7,6 @@ import {
   Photo,
   SIZES,
   // Verified,
-  coverFor,
 } from "@/lib/ui";
 import { FollowBtn, PostCard } from "@/components/post-card";
 import { useGetData, useInfiniteGetData } from "@/hooks/api/use-api";
@@ -77,7 +76,7 @@ export default function CreatorProfilePage() {
       <div style={{ height: 180, position: "relative", overflow: "hidden" }}>
         <Photo
           sizes={SIZES.cover}
-          src={coverFor(creatorProfile?.coverImageUrl)}
+          src={creatorProfile?.coverImageUrl ?? ""}
           seed={c.id}
         />
       </div>
@@ -108,11 +107,13 @@ export default function CreatorProfilePage() {
           }}
         >
           <Avatar
+            src={creatorProfile?.profileImageUrl}
             name={creatorProfile?.displayName}
             size={104}
             ring={c.live ? "var(--coral)" : undefined}
             onClick={c.live ? () => navigate(`/live/${c.handle}`) : undefined}
           />
+          <p>fdnjfdn</p>
         </div>
 
         <div
