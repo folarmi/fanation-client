@@ -445,7 +445,11 @@ export default function FeedPage() {
                       background: "var(--bg)",
                     }}
                   >
-                    <Avatar name="You" size={56} />
+                    <Avatar
+                      src={data?.data?.profileImageUrl}
+                      name="You"
+                      size={56}
+                    />
                   </div>
                 </div>
                 <span className="t12 muted">Your story</span>
