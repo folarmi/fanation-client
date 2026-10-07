@@ -317,3 +317,21 @@ export type MediaItem = {
   mediaType: MediaType;
   mediaLink: string;
 };
+
+export type FCMNotificationPayload = {
+  title: string;
+  body: string;
+  image: string;
+};
+
+export interface NotificationType {
+  subject: string;
+  to: string;
+  from: string;
+  message: string;
+  createdAt: string;
+  attachments: string[] | null;
+  updatedAt: string;
+  read: boolean;
+  id: string;
+}
