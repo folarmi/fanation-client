@@ -36,57 +36,49 @@
 
 import { useEffect, useRef, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { CREATORS, useAppStore } from "@/lib/core";
-import {
-  Avatar,
-  CoinBadge,
-  Icon,
-  Loop,
-  Photo,
-  Scrim,
-  SIZES,
-  Verified,
-  mediaFor,
-  poolFor,
-  reelFor,
-} from "@/lib/ui";
-import { fhash } from "@/lib/core";
+import { useAppStore } from "@/lib/core";
+import { Avatar, CoinBadge, Icon, Loop, Photo, Scrim, SIZES, Verified } from "@/lib/ui";
 import { FollowBtn, PostCard } from "@/components/post-card";
 import { useGetData, useInfiniteGetData } from "@/hooks/api/use-api"; // confirm useInfiniteGetData exists here — it's the paginated counterpart to useGetData
 import { useAppSelector } from "@/services/hook";
 import { RootState } from "@/services/store";
 import { useWebSocket } from "@/context/WebSocketContext";
-import { CreatorUser } from "@/utils/types";
+import { CreatorUser, PostCreator, StoryPost } from "@/utils/types";
 import type { RawContent } from "@/lib/adapters/content";
 import { ACCEPT_ATTR } from "@/hooks/useFileQueue";
+import { formatTimeAgo } from "@/utils/helper";
 import { PostComposer } from "@/components/post-composer";
 import { PollGlyph } from "@/components/toolbar-icons";
 import { InfiniteLoader } from "@/components/infinite-loader";
 import { useFetchProfile } from "@/hooks/apiHooks";
 
-/* Each person's story is a short reel, not one frame — 2 to 4 segments,
-   picked deterministically per handle so the count doesn't reshuffle on
-   every render. The first segment is their reel highlight (motion, if they
-   have one); the rest are dealt from the same photo pool their grid posts
-   come from. */
-const segCountFor = (handle: string) => 2 + (fhash(handle) % 3);
-const segSrcFor = (
-  handle: string,
-  seg: number,
-): { still: string; loop?: string } =>
-  seg === 0 ? reelFor(handle) : { still: mediaFor(poolFor(handle), seg) };
+/** One creator's stories, grouped from the flat `contents/stories` list —
+ *  Instagram-style: one avatar per creator with any active story, tapping it
+ *  plays through all of that creator's stories (oldest first) as segments. */
+interface StoryGroup {
+  creator: PostCreator;
+  stories: StoryPost[];
+}
 
-function StoryViewer({ idx, close }: { idx: number; close: () => void }) {
+function StoryViewer({
+  groups,
+  idx,
+  close,
+}: {
+  groups: StoryGroup[];
+  idx: number;
+  close: () => void;
+}) {
   const [ci, setCi] = useState(idx);
   const [si, setSi] = useState(0);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(true);
-  const c =
-    CREATORS[((ci % CREATORS.length) + CREATORS.length) % CREATORS.length];
-  const segCount = segCountFor(c.handle);
-  /* A story is vertical, so it draws the creator's 9:16 frame — the same
-     footage their reel is cut from, which is what a story actually is. */
-  const { still, loop } = segSrcFor(c.handle, si);
+  const c = groups[((ci % groups.length) + groups.length) % groups.length];
+  const segCount = c.stories.length;
+  const media = c.stories[si]?.mediaFiles?.[0];
+  const isVideo = media?.mediaType === "VIDEO";
+  const still = !isVideo ? media?.mediaLink : undefined;
+  const loop = isVideo ? media?.mediaLink : undefined;
 
   const next = () => {
     if (si < segCount - 1) {
@@ -102,10 +94,9 @@ function StoryViewer({ idx, close }: { idx: number; close: () => void }) {
       setSi(si - 1);
       return;
     }
-    const pi =
-      (((ci - 1) % CREATORS.length) + CREATORS.length) % CREATORS.length;
+    const pi = (((ci - 1) % groups.length) + groups.length) % groups.length;
     setCi(ci - 1);
-    setSi(segCountFor(CREATORS[pi].handle) - 1);
+    setSi(groups[pi].stories.length - 1);
   };
 
   useEffect(() => {
@@ -132,9 +123,8 @@ function StoryViewer({ idx, close }: { idx: number; close: () => void }) {
      autoplay the cards either side, and decoding two more videos for a strip
      the person cannot interact with yet would be pure waste. */
   const Peek = ({ at }: { at: number }) => {
-    const n =
-      CREATORS[((at % CREATORS.length) + CREATORS.length) % CREATORS.length];
-    const { still: nStill } = reelFor(n.handle);
+    const n = groups[((at % groups.length) + groups.length) % groups.length];
+    const nStill = n.stories[0]?.mediaFiles?.[0]?.mediaLink;
     return (
       <div
         onClick={() => {
@@ -151,9 +141,17 @@ function StoryViewer({ idx, close }: { idx: number; close: () => void }) {
           cursor: "pointer",
           opacity: 0.45,
           flex: "none",
+          background: "var(--card2)",
         }}
       >
-        <Photo sizes={SIZES.story} src={nStill} seed={n.id} radius={12} />
+        {nStill && (
+          <Photo
+            sizes={SIZES.story}
+            src={nStill}
+            seed={n.creator.username}
+            radius={12}
+          />
+        )}
       </div>
     );
   };
@@ -186,8 +184,8 @@ function StoryViewer({ idx, close }: { idx: number; close: () => void }) {
             <Icon n="chevronRight" s={22} c="#fff" />
           </span>
         </button>
-        <Peek at={ci - 2} />
-        <Peek at={ci - 1} />
+        {groups.length > 1 && <Peek at={ci - 2} />}
+        {groups.length > 1 && <Peek at={ci - 1} />}
 
         <div className="col gap10" style={{ flex: "none" }}>
           <div
@@ -204,21 +202,20 @@ function StoryViewer({ idx, close }: { idx: number; close: () => void }) {
           >
             {loop ? (
               <Loop
-                key={`${c.id}-${si}`}
+                key={`${c.creator.username}-${si}`}
                 src={loop}
-                poster={still}
                 radius={12}
                 active={!paused}
                 sound={!muted}
               />
-            ) : (
+            ) : still ? (
               <Photo
                 sizes={SIZES.story}
                 src={still}
-                seed={`${c.id}-${si}`}
+                seed={`${c.creator.username}-${si}`}
                 radius={12}
               />
-            )}
+            ) : null}
             <div
               className="row gap4"
               style={{ position: "absolute", top: 10, left: 12, right: 12 }}
@@ -256,13 +253,18 @@ function StoryViewer({ idx, close }: { idx: number; close: () => void }) {
               style={{ position: "absolute", top: 22, left: 12, right: 12 }}
             >
               <div className="row gap10">
-                <Avatar name={c.name} size={30} ring="#fff" />
+                <Avatar
+                  name={c.creator.name}
+                  src={c.creator.profilePic}
+                  size={30}
+                  ring="#fff"
+                />
                 <div className="col">
                   <span className="b7 t13" style={{ color: "#fff" }}>
-                    {c.name}
+                    {c.creator.name}
                   </span>
                   <span style={{ color: "rgba(255,255,255,.7)", fontSize: 11 }}>
-                    2h ago
+                    {formatTimeAgo(c.stories[si]?.createdDate)}
                   </span>
                 </div>
               </div>
@@ -310,7 +312,7 @@ function StoryViewer({ idx, close }: { idx: number; close: () => void }) {
           <div className="row gap8" onClick={(e) => e.stopPropagation()}>
             <input
               className="input"
-              placeholder={`Reply to ${c.name.split(" ")[0]}…`}
+              placeholder={`Reply to ${c.creator.name.split(" ")[0]}…`}
               style={{
                 background: "rgba(255,255,255,.06)",
                 borderColor: "rgba(255,255,255,.16)",
@@ -326,8 +328,8 @@ function StoryViewer({ idx, close }: { idx: number; close: () => void }) {
           </div>
         </div>
 
-        <Peek at={ci + 1} />
-        <Peek at={ci + 2} />
+        {groups.length > 1 && <Peek at={ci + 1} />}
+        {groups.length > 1 && <Peek at={ci + 2} />}
         <button onClick={next} style={{ color: "#fff", flex: "none" }}>
           <Icon n="chevronRight" s={22} c="#fff" />
         </button>
@@ -471,6 +473,75 @@ export default function FeedPage() {
         ),
     [liveCreators, creatorByEmail, S.blocked],
   );
+
+  // Real-ified from the mock CREATORS-derived story reels. Same `contents/`
+  // resource family as the main feed (StoryPost — see lib/adapters/content.ts),
+  // just the dedicated `contents/stories` listing instead of the general
+  // timeline. Grouped by creator (Instagram-style: one avatar per creator
+  // with any active story) and sorted oldest-first within each group so
+  // segment playback goes in the order they were posted.
+  const { data: storiesData } = useGetData({
+    url: `contents/stories?published=true&size=50&sort=createdDate,desc`,
+    queryKey: ["GetStories"],
+  });
+
+  // Split into "my own" (shown separately as the "Your story" bubble, which
+  // needs to be able to PLAY that story back, not just open the composer —
+  // that was the bug: clicking it always opened the composer, with no way
+  // to ever see a story you'd just posted) and everyone else's, ordered with
+  // your own first so the single `allGroups` array both pages correctly
+  // (prev/next) and backs both bubbles with one consistent index space.
+  //
+  // Confirmed from a real payload capture: GET contents/stories' `creator`
+  // object has NO `email` field (only name/profilePic/username) — grouping
+  // by creator.email silently dropped every single story regardless of
+  // owner, since it was always undefined. `createdBy` IS the creator's
+  // email though (same convention lib/adapters/content.ts already relies on
+  // for authorEmail), so that's the real identity field here — used both as
+  // the group key and to synthesize creator.email for display/React keys.
+  const { myGroup, otherGroups } = useMemo(() => {
+    const content =
+      (storiesData as { data?: { content?: StoryPost[] } } | undefined)?.data
+        ?.content ?? [];
+
+    const byCreator = new Map<string, StoryGroup>();
+    for (const story of content) {
+      const email = story?.createdBy;
+      const username = story?.creator?.username;
+      if (!email || !username) continue;
+      if (
+        email !== userObject?.email &&
+        (S.blocked[username] || S.muted[username])
+      )
+        continue;
+
+      const existing = byCreator.get(email);
+      if (existing) {
+        existing.stories.push(story);
+      } else {
+        byCreator.set(email, {
+          creator: { ...story.creator, email },
+          stories: [story],
+        });
+      }
+    }
+
+    for (const group of byCreator.values()) {
+      group.stories.sort(
+        (a, b) => Date.parse(a.createdDate) - Date.parse(b.createdDate),
+      );
+    }
+
+    const mine = userObject?.email
+      ? (byCreator.get(userObject.email) ?? null)
+      : null;
+    if (userObject?.email) byCreator.delete(userObject.email);
+
+    return { myGroup: mine, otherGroups: Array.from(byCreator.values()) };
+  }, [storiesData, userObject?.email, S.blocked, S.muted]);
+
+  const allGroups = myGroup ? [myGroup, ...otherGroups] : otherGroups;
+
   return (
     <div className="content">
       <div className="split">
@@ -484,14 +555,15 @@ export default function FeedPage() {
                 className="col center gap6"
                 style={{ width: 66, cursor: "pointer" }}
                 onClick={() =>
-                  S.toast("Add to your story from the Create button", "ok")
+                  myGroup ? setStory(0) : S.openModal("storyCompose")
                 }
               >
                 <div
                   style={{
                     padding: 3,
                     borderRadius: "50%",
-                    background: "var(--line2)",
+                    background: myGroup ? "var(--pink)" : "var(--line2)",
+                    position: "relative",
                   }}
                 >
                   <div
@@ -507,48 +579,74 @@ export default function FeedPage() {
                       size={56}
                     />
                   </div>
+                  {/* Always reachable even when you already have a story —
+                      the ring above plays it back, this adds another. */}
+                  <button
+                    type="button"
+                    className="row center"
+                    aria-label="Add to your story"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      S.openModal("storyCompose");
+                    }}
+                    style={{
+                      position: "absolute",
+                      right: -2,
+                      bottom: -2,
+                      width: 22,
+                      height: 22,
+                      borderRadius: "50%",
+                      background: "var(--blue-ink)",
+                      border: "2px solid var(--bg)",
+                      color: "#fff",
+                    }}
+                  >
+                    <Icon n="plus" s={12} c="#fff" />
+                  </button>
                 </div>
                 <span className="t12 muted">Your story</span>
               </div>
-              {CREATORS.map((c, i) => ({ c, i }))
-                .filter(({ c }) => !c.live)
-                .map(({ c, i }) => (
+              {otherGroups.map((g, i) => (
+                <div
+                  key={g.creator.email}
+                  className="col center gap6"
+                  style={{ width: 66, cursor: "pointer" }}
+                  onClick={() => setStory(i + (myGroup ? 1 : 0))}
+                >
                   <div
-                    key={c.id}
-                    className="col center gap6"
-                    style={{ width: 66, cursor: "pointer" }}
-                    onClick={() => setStory(i)}
+                    style={{
+                      padding: 3,
+                      borderRadius: "50%",
+                      background: "var(--pink)",
+                    }}
                   >
                     <div
                       style={{
                         padding: 3,
                         borderRadius: "50%",
-                        background: "var(--pink)",
+                        background: "var(--bg)",
                       }}
                     >
-                      <div
-                        style={{
-                          padding: 3,
-                          borderRadius: "50%",
-                          background: "var(--bg)",
-                        }}
-                      >
-                        <Avatar name={c.name} size={56} />
-                      </div>
+                      <Avatar
+                        name={g.creator.name}
+                        src={g.creator.profilePic}
+                        size={56}
+                      />
                     </div>
-                    <span
-                      className="t12 muted"
-                      style={{
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                        maxWidth: 64,
-                      }}
-                    >
-                      {c.name.split(" ")[0]}
-                    </span>
                   </div>
-                ))}
+                  <span
+                    className="t12 muted"
+                    style={{
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      maxWidth: 64,
+                    }}
+                  >
+                    {g.creator.name.split(" ")[0]}
+                  </span>
+                </div>
+              ))}
             </div>
             {/* Scroll affordance, not a control — the row itself is what scrolls.
                 Sits over the last visible avatar the way the reference shows it,
@@ -576,8 +674,13 @@ export default function FeedPage() {
               <Icon n="chevronRight" s={13} c="var(--gray-1)" />
             </div>
           </div>
-          {story != null && (
-            <StoryViewer key={story} idx={story} close={() => setStory(null)} />
+          {story != null && allGroups.length > 0 && (
+            <StoryViewer
+              key={story}
+              groups={allGroups}
+              idx={story}
+              close={() => setStory(null)}
+            />
           )}
           {isCreator &&
             (composer ? (

@@ -215,7 +215,11 @@ import type {
 /** Paginated list caches shaped { pages: [{ data: { content: [] } }] }.
  *  Add a key here when a new screen lists posts, and likes/bookmarks/votes
  *  keep working there with no other changes. */
-const LIST_KEYS = [["GetContents"], ["GetUserContent"]] as const;
+const LIST_KEYS = [
+  ["GetContents"],
+  ["GetUserContent"],
+  ["GetStories"],
+] as const;
 
 /** Single-post cache shaped { data: <post with nested comments/replies> }. */
 const DETAIL_KEY = ["GetContentsById"] as const;

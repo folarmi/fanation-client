@@ -1077,14 +1077,13 @@ button:disabled {
 /* toasts */
 .toastwrap {
   position: fixed;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 24px;
+  right: 24px;
   z-index: 130;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  align-items: center;
+  align-items: flex-end;
   pointer-events: none;
 }
 .toast {

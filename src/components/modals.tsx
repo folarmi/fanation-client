@@ -829,6 +829,7 @@ import { LinkRow } from "@/components/settings-nav";
 import { useLogout } from "@/hooks/auth/use-logout";
 import { useNavigate } from "react-router-dom";
 import { PostComposer } from "@/components/post-composer";
+import { StoryComposer } from "@/components/story-composer";
 
 /** Global modal host — open from anywhere via store.openModal(type, data). */
 export function ModalHost() {
@@ -868,6 +869,7 @@ export function ModalHost() {
     tip: <TipModal c={modal.d as Creator} />,
     report: <ReportModal p={modal.d as Post} />,
     compose: <ComposeModal />,
+    storyCompose: <StoryComposeModal />,
     payout: <PayoutModal />,
     paidmsg: <PaidMsgModal threadKey={(modal.d as string) || "sofiaa"} />,
     logout: <LogoutModal />,
@@ -1285,6 +1287,21 @@ function ComposeModal() {
       )}
 
       */}
+    </>
+  );
+}
+
+function StoryComposeModal() {
+  const { closeModal } = useAppStore();
+  return (
+    <>
+      <div className="row between" style={{ marginBottom: 14 }}>
+        <div className="b7 t20">Add to your story</div>
+        <button className="muted" onClick={closeModal}>
+          <Icon n="x" s={18} />
+        </button>
+      </div>
+      <StoryComposer onClose={closeModal} onPosted={closeModal} />
     </>
   );
 }

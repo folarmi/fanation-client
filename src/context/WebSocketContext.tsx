@@ -249,6 +249,20 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
     }
   }, [isConnected, subscribe, handleLiveNotification]);
 
+  // Per backend: every connected user (not just creators mid-stream) should
+  // heartbeat their active status every 50-60s, same mechanism as the
+  // existing /app/live/streaming heartbeat in studio/live.tsx (periodic
+  // sendMessage on an interval, no immediate send on connect — mirrors that
+  // one exactly). Lives here rather than per-page since "being connected to
+  // the app at all" is the actual signal, not any specific page.
+  useEffect(() => {
+    if (!isConnected) return;
+    const interval = setInterval(() => {
+      sendMessage("/app/active/heartbeat", {});
+    }, 55000);
+    return () => clearInterval(interval);
+  }, [isConnected, sendMessage]);
+
   useEffect(() => {
     const liveHostsResponse = getLiveHosts as any;
     if (!liveHostsResponse?.data) return;
