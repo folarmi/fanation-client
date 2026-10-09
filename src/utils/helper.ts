@@ -265,3 +265,20 @@ export const getMediaType = (files: File[]): MediaType => {
   if (fileType.startsWith("audio/")) return "AUDIO";
   return "DOCUMENT";
 };
+
+export const getWebSocketUrl = () => {
+  if (import.meta.env.DEV) {
+    return import.meta.env.VITE_WS_URL || "wss://dev.fanation.app/api/v1/ws";
+  }
+  return import.meta.env.VITE_WS_URL || "wss://fanation.app/api/v1/ws";
+};
+
+/** Referenced by useLiveStream.ts but never shared from the old project —
+ *  every call site there already wraps it in its own try/catch, so this
+ *  just needs to turn a STOMP frame body into an object or fail loudly
+ *  enough for that surrounding catch to log it. Standard JSON.parse is all
+ *  the old code's usage implies; swap this for the real one if yours does
+ *  anything more (e.g. a specific envelope shape). */
+export function parseLiveEvent(raw: string): any {
+  return JSON.parse(raw);
+}
