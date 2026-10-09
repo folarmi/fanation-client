@@ -129,6 +129,15 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
 
       const event = rawPayload?.event;
 
+      // TEMP DIAGNOSTIC — remove once the creator->viewer delivery gap is
+      // root-caused. Prints exactly what session id this event carries, so
+      // it can be compared against the session id GoLivePage actually
+      // published/subscribed with (logged there too). If these two values
+      // ever differ for the same live stream, that confirms the viewer is
+      // resolving the WRONG session — explaining blank video + missing
+      // creator chat/reactions all at once.
+      console.log("[live-notify] raw payload:", rawPayload);
+
       if (event === "CREATOR_ENDED_LIVE") {
         setLiveCreators((prev) => {
           if (!prev.has(creatorId)) return prev;
@@ -163,10 +172,13 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
           notifiedCreatorsRef.current.add(creatorId);
         }
 
-        if (prev.has(creatorId)) {
-          return prev;
-        }
-
+        // Always overwrite, even if this creatorId is already in the map —
+        // a stale entry (from a previous stream, or a race with the
+        // live/hosts poll) must not block this event's sessionId from
+        // taking over. Silently keeping a stale sessionId here meant a
+        // viewer could end up joining a dead Agora channel and subscribed
+        // to the wrong /topic/live/{sessionId}/* STOMP topics entirely —
+        // no video, no chat, with no visible error anywhere.
         const updated = new Map(prev);
         updated.set(creatorId, {
           creatorId,

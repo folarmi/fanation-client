@@ -36,7 +36,7 @@
 
 import { useEffect, useRef, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { CREATORS, LIVE_TITLES, useAppStore } from "@/lib/core";
+import { CREATORS, useAppStore } from "@/lib/core";
 import {
   Avatar,
   CoinBadge,
@@ -55,6 +55,7 @@ import { FollowBtn, PostCard } from "@/components/post-card";
 import { useGetData, useInfiniteGetData } from "@/hooks/api/use-api"; // confirm useInfiniteGetData exists here — it's the paginated counterpart to useGetData
 import { useAppSelector } from "@/services/hook";
 import { RootState } from "@/services/store";
+import { useWebSocket } from "@/context/WebSocketContext";
 import { CreatorUser } from "@/utils/types";
 import type { RawContent } from "@/lib/adapters/content";
 import { ACCEPT_ATTR } from "@/hooks/useFileQueue";
@@ -414,7 +415,62 @@ export default function FeedPage() {
     );
   }, [getAllCreators, userObject?.usid, S.blocked, S.muted]);
 
-  const liveNow = CREATORS?.filter((c) => c.live && !S.blocked[c.handle]);
+  // Real-ified from the mock CREATORS.filter((c) => c.live) list. The live
+  // layer (useWebSocket().liveCreators) only carries {creatorId, sessionId,
+  // streamStartTime} and creatorId is an email (see studio/live.tsx's
+  // header) — so each entry is resolved to a real profile (name, avatar,
+  // username, cover photo). A live creator who doesn't resolve this way is
+  // dropped rather than linked with a raw email (navigating /live/:handle
+  // with an email 401s and force-logs-out the viewer — see services/axios.tsx).
+  //
+  // Resolved from TWO sources merged together, not just `profile/creators`:
+  // that directory may be paginated/scoped in ways that don't include every
+  // creator, while `subscriptions` (the same source routes/live.tsx uses)
+  // reliably has every creator this viewer actually follows — which is
+  // exactly who's most likely to show up live on their home feed.
+  const { liveCreators } = useWebSocket();
+  const { data: subscriptionsData } = useGetData({
+    url: `subscriptions?page=0&size=20&subscriberEmail=${userObject?.email}`,
+    queryKey: ["GetSubscriptionsForViewer"],
+    enabled: !!userObject?.email,
+  });
+
+  const creatorByEmail = useMemo(() => {
+    const allCreators =
+      (getAllCreators as { data?: { content?: CreatorUser[] } } | undefined)
+        ?.data?.content || [];
+    const subscribedCreators =
+      (
+        subscriptionsData as
+          | { data?: { content?: { creator?: CreatorUser }[] } }
+          | undefined
+      )?.data?.content ?? [];
+
+    const map = new Map<string, CreatorUser>();
+    for (const creator of allCreators) {
+      if (creator?.email) map.set(creator.email.toLowerCase(), creator);
+    }
+    for (const sub of subscribedCreators) {
+      if (sub?.creator?.email) {
+        map.set(sub.creator.email.toLowerCase(), sub.creator);
+      }
+    }
+    return map;
+  }, [getAllCreators, subscriptionsData]);
+
+  const liveNow = useMemo(
+    () =>
+      Array.from(liveCreators.values())
+        .map((entry) => ({
+          entry,
+          creator: creatorByEmail.get(entry.creatorId.toLowerCase()),
+        }))
+        .filter(
+          (x): x is { entry: typeof x.entry; creator: CreatorUser } =>
+            !!x.creator && !S.blocked[x.creator.username],
+        ),
+    [liveCreators, creatorByEmail, S.blocked],
+  );
   return (
     <div className="content">
       <div className="split">
@@ -749,37 +805,36 @@ export default function FeedPage() {
                 Live feed
               </div>
               <div className="col gap16">
-                {liveNow.map((c) => (
+                {liveNow.map(({ creator }) => (
                   <div
-                    key={c.id}
+                    key={creator.username}
                     style={{
                       height: 140,
                       borderRadius: 12,
                       position: "relative",
                       overflow: "hidden",
                       cursor: "pointer",
+                      background: "var(--card2)",
                     }}
-                    onClick={() => navigate(`/live/${c.handle}`)}
+                    onClick={() => navigate(`/live/${creator.username}`)}
                   >
-                    <Photo
-                      sizes={SIZES.rail}
-                      src={mediaFor(poolFor(c.handle), 0)}
-                      seed={c.id}
-                    />
-                    <Scrim from={0.5} height="46%" top />
-                    <Scrim from={0.75} height="68%" />
+                    {creator.coverImageUrl && (
+                      <>
+                        <Photo
+                          sizes={SIZES.rail}
+                          src={creator.coverImageUrl}
+                          seed={creator.username}
+                        />
+                        <Scrim from={0.5} height="46%" top />
+                        <Scrim from={0.75} height="68%" />
+                      </>
+                    )}
                     <div
                       className="badge-live"
                       style={{ position: "absolute", top: 10, left: 10 }}
                     >
                       <span className="dot" />
                       LIVE
-                    </div>
-                    <div
-                      className="pill t12 onart"
-                      style={{ position: "absolute", top: 10, right: 10 }}
-                    >
-                      {((fhash(c.id) % 800) / 10 + 5).toFixed(1)}K viewers
                     </div>
                     <div
                       className="row gap8"
@@ -790,29 +845,36 @@ export default function FeedPage() {
                         bottom: 10,
                       }}
                     >
-                      <Avatar name={c.name} size={32} ring="var(--coral)" />
+                      <Avatar
+                        name={creator.fullName || creator.username}
+                        src={creator.profileImageUrl}
+                        size={32}
+                        ring="var(--coral)"
+                      />
                       <div className="col" style={{ minWidth: 0 }}>
                         <div
                           className="t14 b6 uname"
                           style={{
-                            color: "#fff",
+                            color: creator.coverImageUrl ? "#fff" : undefined,
                             overflow: "hidden",
                             textOverflow: "ellipsis",
                             whiteSpace: "nowrap",
                           }}
                         >
-                          {LIVE_TITLES[c.id] ?? `${c.name} is live`}
+                          {creator.fullName || creator.username} is live
                         </div>
                         <div
                           className="row gap4 t12"
                           style={{
-                            color: "rgba(255,255,255,.72)",
+                            color: creator.coverImageUrl
+                              ? "rgba(255,255,255,.72)"
+                              : undefined,
                             overflow: "hidden",
                             textOverflow: "ellipsis",
                             whiteSpace: "nowrap",
                           }}
                         >
-                          {c.name} {c.v && <Verified s={11} />}
+                          @{creator.username}
                         </div>
                       </div>
                     </div>

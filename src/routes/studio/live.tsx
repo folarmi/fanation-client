@@ -383,8 +383,8 @@ import AgoraRTC, {
   type IMicrophoneAudioTrack,
 } from "agora-rtc-sdk-ng";
 import { v4 as uuidv4 } from "uuid";
-import type { LiveReaction, ReactionCount, ReactionType } from "@/utils/types";
-import { LiveComment } from "@/utils/liveStreamingTypes";
+import type { ReactionCount, ReactionType } from "@/utils/types";
+import { LiveComment, LiveReaction } from "@/utils/liveStreamingTypes";
 
 type ChatLine = [string, string, string]; // [name, text, type: "msg" | "info" | "me"]
 
@@ -484,6 +484,19 @@ export default function GoLivePage() {
   const heartbeatRef = useRef<number | null>(null);
 
   const [isStreaming, setIsStreaming] = useState(false);
+
+  // The pre-live and live views below are two separate `return` branches,
+  // each with their own <video> element — switching branches mounts a BRAND
+  // NEW <video> DOM node, so the srcObject assigned once in
+  // requestCameraAccess() (against the old node) is lost and the new one
+  // renders blank even though the track is still live and publishing.
+  // Re-attach it every time the branch switch actually happens.
+  useEffect(() => {
+    if (videoRef.current && localStreamRef.current) {
+      videoRef.current.srcObject = localStreamRef.current;
+    }
+  }, [isStreaming]);
+
   const [isStartingLive, setIsStartingLive] = useState(false);
   const [sec, setSec] = useState(0);
   const [streamStartTime, setStreamStartTime] = useState<number | null>(null);
@@ -524,30 +537,35 @@ export default function GoLivePage() {
     LOL: 0,
   });
 
-  // Tracks client-generated ids for comments WE sent, so the broadcast echo
-  // of our own message can be recognized and dropped (see useLiveStream's
-  // sendComment) instead of doubling up in the chat panel.
-  const sentCommentIdsRef = useRef<Set<string>>(new Set());
+  // clientMessageId-based echo detection never actually fires — useLiveStream
+  // itself documents that the backend "doesn't echo back clientMessageId" on
+  // the comment broadcast, so that field is always undefined on what comes
+  // back here. The real, confirmed-from-payload identity field is `sender`
+  // (an email) — matching it against our own email is what actually drops
+  // the echo of our own message/reaction instead of doubling it up on top of
+  // the optimistic line sendChat/handleReaction already appended.
+  const handleCommentReceived = useCallback(
+    (comment: LiveComment) => {
+      if (comment.sender === userObject?.email) return;
+      setChat((c) =>
+        [...c, [comment.user, comment.message, "msg"] as ChatLine].slice(-60),
+      );
+    },
+    [userObject?.email],
+  );
 
-  const handleCommentReceived = useCallback((comment: LiveComment) => {
-    const echoId = comment.clientMessageId;
-    if (echoId && sentCommentIdsRef.current.has(echoId)) {
-      sentCommentIdsRef.current.delete(echoId);
-      return;
-    }
-    setChat((c) =>
-      [...c, [comment.user, comment.message, "msg"] as ChatLine].slice(-60),
-    );
-  }, []);
-
-  const handleReactionReceived = useCallback((reaction: LiveReaction) => {
-    // Confirmed from real payload captures: `count` isn't a reliable
-    // shared running total, so increment locally rather than trusting it.
-    setReactionCounts((prev) => ({
-      ...prev,
-      [reaction.reactionType]: (prev[reaction.reactionType] ?? 0) + 1,
-    }));
-  }, []);
+  const handleReactionReceived = useCallback(
+    (reaction: LiveReaction) => {
+      if (reaction.sender === userObject?.email) return;
+      // Confirmed from real payload captures: `count` isn't a reliable
+      // shared running total, so increment locally rather than trusting it.
+      setReactionCounts((prev) => ({
+        ...prev,
+        [reaction.reactionType]: (prev[reaction.reactionType] ?? 0) + 1,
+      }));
+    },
+    [userObject?.email],
+  );
 
   const { sendComment, sendReaction } = useLiveStream({
     sessionId: channelName,
@@ -658,6 +676,14 @@ export default function GoLivePage() {
         return;
       }
 
+      // TEMP DIAGNOSTIC — remove once the creator->viewer delivery gap is
+      // root-caused. This is the exact session id this stream's Agora
+      // channel AND every /app/live/* STOMP message use. Compare against
+      // "[live-notify] raw payload" logged in WebSocketContext.tsx on the
+      // viewer's side — if the viewer resolves a different session id than
+      // this one, that's the whole bug.
+      console.log("[go-live] publishing on session:", channelName);
+
       sendMessage("/app/live/go", {
         creatorId: HOST_CREATOR_ID,
         session: channelName,
@@ -748,7 +774,6 @@ export default function GoLivePage() {
     if (!v || !sendComment) return;
     const clientMessageId = sendComment(v);
     if (clientMessageId) {
-      sentCommentIdsRef.current.add(clientMessageId);
       setChat((c) =>
         [...c, ["@you (creator)", v, "me"] as ChatLine].slice(-60),
       );

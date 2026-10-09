@@ -96,6 +96,21 @@ export const useLiveStream = ({
   ]);
 
   useEffect(() => {
+    // TEMP DIAGNOSTIC — remove once the creator->viewer delivery gap is
+    // root-caused. Nothing logging on the follower's console at all for the
+    // comment/reaction topics means this effect either never got past the
+    // guard below, or threw before reaching the comment/reaction subscribe
+    // calls (they're sequential in the same try block, after join/leave/end
+    // — one throwing skips the rest). This pinpoints which.
+    console.log("[useLiveStream] subscribe effect:", {
+      enabled,
+      isConnected,
+      hasClient: !!client,
+      clientConnected: client?.connected,
+      sessionId,
+      alreadySubscribed: !!joinSubRef.current,
+    });
+
     if (
       !enabled ||
       !isConnected ||
@@ -171,6 +186,14 @@ export const useLiveStream = ({
       });
 
       commentSubRef.current = client.subscribe(commentTopic, (message: any) => {
+        // TEMP DIAGNOSTIC — remove once the creator->viewer delivery gap is
+        // root-caused. Fires for EVERY message delivered on this topic,
+        // before any parsing/filtering — if this never logs when the
+        // creator sends a chat message, the broadcast isn't reaching this
+        // subscription at all (a backend/routing issue, not a frontend
+        // parsing bug). If it DOES log, the bug is further down this
+        // function.
+        console.log(`[comment topic ${commentTopic}] raw message:`, message.body);
         try {
           const payload = parseLiveEvent(message.body);
           if (!payload) return;
@@ -207,6 +230,14 @@ export const useLiveStream = ({
       reactionSubRef.current = client.subscribe(
         reactionTopic,
         (message: any) => {
+          // TEMP DIAGNOSTIC — remove once the creator->viewer delivery gap
+          // is root-caused. Same purpose as the comment topic's raw log
+          // above: confirms whether the broadcast reaches this subscription
+          // at all before any parsing happens.
+          console.log(
+            `[reaction topic ${reactionTopic}] raw message:`,
+            message.body,
+          );
           try {
             const payload = parseLiveEvent(message.body);
             if (!payload) return;
@@ -233,8 +264,28 @@ export const useLiveStream = ({
           }
         },
       );
+
+      // TEMP DIAGNOSTIC — remove once the creator->viewer delivery gap is
+      // root-caused. The 5 subscribe() calls above are sequential in this
+      // one try block — if an earlier one (join/leave/end) threw, comment
+      // and reaction would silently never get subscribed, and the catch
+      // below would fire instead of this. Reaching this line confirms all
+      // 5 — including comment and reaction — were actually created.
+      console.log("[useLiveStream] all 5 topic subscriptions created OK:", {
+        joinTopic,
+        leaveTopic,
+        endTopic,
+        commentTopic,
+        reactionTopic,
+      });
     } catch (err) {
-      console.error("Error subscribing to live topics:", err);
+      // TEMP DIAGNOSTIC — this log already existed, but it's the single
+      // most important one right now: if comment/reaction raw messages
+      // never log on the follower's side despite "enabled: true", THIS is
+      // the next thing to check — it would mean one of the 5 subscribe()
+      // calls above threw, and the comment/reaction subscriptions were
+      // never actually created despite the effect getting this far.
+      console.error("[useLiveStream] Error subscribing to live topics:", err);
     }
 
     return () => {

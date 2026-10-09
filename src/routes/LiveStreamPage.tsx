@@ -39,9 +39,12 @@ import { useWebSocket } from "@/context/WebSocketContext";
 import { useLiveStream } from "@/hooks/useLiveStream";
 import { useNotify } from "@/hooks/useNotify";
 import { ReactionCounter } from "@/components/reaction-counter";
-import AgoraRTC, { type IAgoraRTCClient } from "agora-rtc-sdk-ng";
-import type { LiveReaction, ReactionCount, ReactionType } from "@/utils/types";
-import { LiveComment } from "@/utils/liveStreamingTypes";
+import AgoraRTC, {
+  type IAgoraRTCClient,
+  type IAgoraRTCRemoteUser,
+} from "agora-rtc-sdk-ng";
+import type { ReactionCount, ReactionType } from "@/utils/types";
+import { LiveComment, LiveReaction } from "@/utils/liveStreamingTypes";
 
 type ChatLine = [string, string, string];
 
@@ -89,10 +92,24 @@ export default function LiveStreamPage() {
   const [isStreaming, setIsStreaming] = useState(false);
   useEffect(() => {
     setIsStreaming(!!(live && sessionId));
-  }, [live, sessionId]);
+    // TEMP DIAGNOSTIC — remove once the creator->viewer delivery gap is
+    // root-caused. This is the session id this page actually uses for the
+    // Agora channel join AND every /topic/live/{sessionId}/* subscription.
+    // Compare against "[go-live] publishing on session" logged in
+    // studio/live.tsx on the creator's side.
+    console.log("[viewer] resolved session:", { live, sessionId, liveSession });
+  }, [live, sessionId, liveSession]);
 
   // ── Agora subscribe ───────────────────────────────────────────────────
-  const videoRef = useRef<HTMLVideoElement>(null);
+  // A <div> container, NOT a <video> element — Agora's track.play(element)
+  // creates its OWN internal <video> element as a CHILD of whatever you pass
+  // it (see the SDK's own type docs on ILocalVideoTrack.play: "The SDK will
+  // create a <video> element under the specified DOM element"). Passing an
+  // actual <video> tag here means Agora silently nests a <video> inside a
+  // <video>, which never renders anything — no error anywhere, just a
+  // permanently blank stage. This was the real reason remote video never
+  // showed, independent of the stale-sessionId and listener-ordering fixes.
+  const videoRef = useRef<HTMLDivElement>(null);
   const agoraClientRef = useRef<IAgoraRTCClient | null>(null);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
 
@@ -119,22 +136,48 @@ export default function LiveStreamPage() {
 
         const client = AgoraRTC.createClient({ mode: "live", codec: "vp8" });
         agoraClientRef.current = client;
-        await client.setClientRole("audience");
-        await client.join(APP_ID, channel, token, userObject?.usid);
 
-        client.on("user-published", async (user, mediaType) => {
+        // Registered BEFORE join(): a viewer only finds out a creator is
+        // live via the separate live-notify websocket event, which arrives
+        // well after the host has already joined and published on Agora.
+        // "user-published" for that already-active track can fire as part
+        // of join() itself — attaching the listener afterward (the previous
+        // order) missed that first event, leaving the viewer joined to the
+        // channel but never subscribed to anything, hence an endless
+        // "Connecting to stream…".
+        const subscribeToUser = async (
+          user: IAgoraRTCRemoteUser,
+          mediaType: "video" | "audio",
+        ) => {
           await client.subscribe(user, mediaType);
           if (mediaType === "video") {
-            user.videoTrack?.play(videoRef.current!);
+            user.videoTrack?.play(videoRef.current!, { fit: "contain" });
             setHasRemoteVideo(true);
           }
           if (mediaType === "audio") {
             user.audioTrack?.play();
           }
+        };
+
+        client.on("user-published", (user, mediaType) => {
+          if (mediaType === "video" || mediaType === "audio") {
+            subscribeToUser(user, mediaType);
+          }
         });
         client.on("user-unpublished", (_user, mediaType) => {
           if (mediaType === "video") setHasRemoteVideo(false);
         });
+
+        await client.setClientRole("audience");
+        await client.join(APP_ID, channel, token, userObject?.usid);
+
+        // Defensive: the host may already have been publishing for a while
+        // by the time join() resolves — subscribe to anyone already marked
+        // published instead of relying solely on the event above firing.
+        for (const user of client.remoteUsers) {
+          if (user.hasVideo) await subscribeToUser(user, "video");
+          if (user.hasAudio) await subscribeToUser(user, "audio");
+        }
       } catch (error) {
         console.error("Error joining stream:", error);
         notify.error("Failed to join live stream");
@@ -177,28 +220,59 @@ export default function LiveStreamPage() {
     LOL: 0,
   });
 
-  const handleCommentReceived = useCallback((comment: LiveComment) => {
-    setChat((c) =>
-      [...c, [comment.user, comment.message, "msg"] as ChatLine].slice(-60),
-    );
-  }, []);
+  // clientMessageId-based echo detection never actually fires — useLiveStream
+  // itself documents that the backend "doesn't echo back clientMessageId" on
+  // the comment broadcast, so that field is always undefined on what comes
+  // back here. The real, confirmed-from-payload identity field is `sender`
+  // (an email) — matching it against our own email is what actually drops
+  // the echo of our own message/reaction instead of doubling it up on top of
+  // the optimistic line sendChat/handleReaction already appended.
+  const handleCommentReceived = useCallback(
+    (comment: LiveComment) => {
+      if (comment.sender === userObject?.email) return;
+      setChat((c) =>
+        [...c, [comment.user, comment.message, "msg"] as ChatLine].slice(-60),
+      );
+    },
+    [userObject?.email],
+  );
 
-  const handleReactionReceived = useCallback((reaction: LiveReaction) => {
-    setReactionCounts((prev) => ({
-      ...prev,
-      [reaction.reactionType]: (prev[reaction.reactionType] ?? 0) + 1,
-    }));
-  }, []);
+  const handleReactionReceived = useCallback(
+    (reaction: LiveReaction) => {
+      if (reaction.sender === userObject?.email) return;
+      setReactionCounts((prev) => ({
+        ...prev,
+        [reaction.reactionType]: (prev[reaction.reactionType] ?? 0) + 1,
+      }));
+    },
+    [userObject?.email],
+  );
 
-  const { viewerCount, isStreamEnded, sendComment, sendReaction } =
-    useLiveStream({
-      sessionId: sessionId || "",
-      creatorId: VIEWER_CREATOR_ID,
-      role: "VIEWER",
-      enabled: isStreaming && !!sessionId,
-      onCommentReceived: handleCommentReceived,
-      onReactionReceived: handleReactionReceived,
-    });
+  const {
+    viewerCount,
+    isStreamEnded,
+    sendComment,
+    sendReaction,
+    leaveLiveStream,
+  } = useLiveStream({
+    sessionId: sessionId || "",
+    creatorId: VIEWER_CREATOR_ID,
+    role: "VIEWER",
+    enabled: isStreaming && !!sessionId,
+    onCommentReceived: handleCommentReceived,
+    onReactionReceived: handleReactionReceived,
+  });
+
+  // There was no page-specific way to leave a stream — only the global
+  // topbar's generic back button, which isn't discoverable as a "leave"
+  // action and doesn't explicitly tear down the STOMP /app/live/leave
+  // signal (leaveLiveStream below does both that and cleans up Agora).
+  const handleLeaveStream = useCallback(() => {
+    leaveLiveStream();
+    agoraClientRef.current?.leave().catch(() => {});
+    agoraClientRef.current = null;
+    navigate(-1);
+  }, [leaveLiveStream, navigate]);
 
   useEffect(() => {
     if (boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
@@ -420,16 +494,13 @@ export default function LiveStreamPage() {
               background: "#000",
             }}
           >
-            <video
+            <div
               ref={videoRef}
-              autoPlay
-              playsInline
               style={{
                 position: "absolute",
                 inset: 0,
                 width: "100%",
                 height: "100%",
-                objectFit: "contain",
                 display: hasRemoteVideo ? "block" : "none",
               }}
             />
@@ -474,6 +545,14 @@ export default function LiveStreamPage() {
                   </span>
                 )}
                 <ReactionCounter counts={reactionCounts} />
+                <button
+                  className="glass onart"
+                  style={{ padding: 8, display: "flex" }}
+                  onClick={handleLeaveStream}
+                  aria-label="Leave stream"
+                >
+                  <Icon n="x" s={15} />
+                </button>
               </div>
             </div>
 
