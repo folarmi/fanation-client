@@ -34,6 +34,7 @@ const routeLoaders = {
   settingsNotifications: () => import("@/routes/settings-notifications"),
   settingsDisplay: () => import("@/routes/settings-display"),
   settingsPrivacy: () => import("@/routes/settings-privacy"),
+  settingsPreferences: () => import("@/routes/settings-preferences"),
   settingsAccountPassword: () => import("@/routes/settings-account-password"),
   settingsAccountSessions: () => import("@/routes/settings-account-sessions"),
   settingsAccountTwoFactor: () => import("@/routes/settings-account-2fa"),
@@ -71,6 +72,7 @@ const SettingsPage = lazy(routeLoaders.settings);
 const SettingsNotificationsPage = lazy(routeLoaders.settingsNotifications);
 const SettingsDisplayPage = lazy(routeLoaders.settingsDisplay);
 const SettingsPrivacyPage = lazy(routeLoaders.settingsPrivacy);
+const SettingsPreferencesPage = lazy(routeLoaders.settingsPreferences);
 const SettingsPasswordPage = lazy(routeLoaders.settingsAccountPassword);
 const SettingsSessionsPage = lazy(routeLoaders.settingsAccountSessions);
 const SettingsTwoFactorPage = lazy(routeLoaders.settingsAccountTwoFactor);
@@ -153,6 +155,11 @@ export default function AppRoutes() {
           <Route path="/settings/display" element={<SettingsDisplayPage />} />
 
           <Route path="/settings/privacy" element={<SettingsPrivacyPage />} />
+
+          <Route
+            path="/settings/preferences"
+            element={<SettingsPreferencesPage />}
+          />
 
           <Route
             path="/settings/account/change-password"

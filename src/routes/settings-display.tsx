@@ -1,17 +1,59 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LANGUAGES, isLanguageSupported, translate, useAppStore, useT } from "@/lib/core";
 import { RadioRow, SettingsNav } from "@/components/settings-nav";
+import { useAppSelector } from "@/services/hook";
+import type { RootState } from "@/services/store";
+import { useFetchDisplaySettings, useUpdateDisplaySettings } from "@/hooks/apiHooks";
 
 type ThemeChoice = "light" | "dark" | "system";
 const THEME_CHOICES: Array<[ThemeChoice, string]> = [
   ["light", "theme_light"], ["dark", "theme_dark"], ["system", "theme_system"],
 ];
 
+// The backend only persists 3 of this app's languages as a display
+// preference — the rest (de/pt/yo) stay local-only UI language, same gap
+// isLanguageSupported already gated before this was wired to a backend.
+const BACKEND_LANGUAGE: Record<string, string> = { en: "ENGLISH", fr: "FRENCH", es: "SPANISH" };
+const BACKEND_THEME: Record<ThemeChoice, string> = { light: "LIGHT", dark: "DARK", system: "SYSTEM" };
+
 export default function SettingsDisplayPage() {
   const S = useAppStore();
   const t = useT();
+  const { userObject } = useAppSelector((state: RootState) => state.auth);
+  const { data: displaySettings } = useFetchDisplaySettings(userObject);
+  const updateDisplay = useUpdateDisplaySettings();
+
   const [language, setLanguage] = useState(S.language);
   const [themeChoice, setThemeChoice] = useState<ThemeChoice>(S.theme);
+
+  // Hydrate from whatever was last saved server-side. The local store stays
+  // the thing the rest of the app actually renders off (theme/i18n), this
+  // just syncs it to the backend's record once it loads.
+  useEffect(() => {
+    const d = (displaySettings as { data?: Record<string, boolean> } | undefined)?.data;
+    if (!d) return;
+    if (d.darkTheme) {
+      setThemeChoice("dark");
+      S.setTheme("dark");
+    } else if (d.lightTheme) {
+      setThemeChoice("light");
+      S.setTheme("light");
+    } else if (d.systemTheme) {
+      setThemeChoice("system");
+      S.setTheme(window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    }
+    if (d.frenchLanguage && isLanguageSupported("fr")) {
+      setLanguage("fr");
+      S.setLanguage("fr");
+    } else if (d.spanishLanguage && isLanguageSupported("es")) {
+      setLanguage("es");
+      S.setLanguage("es");
+    } else if (d.englishLanguage) {
+      setLanguage("en");
+      S.setLanguage("en");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displaySettings]);
 
   const pickTheme = (choice: ThemeChoice) => {
     setThemeChoice(choice);
@@ -28,10 +70,22 @@ export default function SettingsDisplayPage() {
       return;
     }
     S.setLanguage(language);
-    // The confirmation reads in the language just switched *to* — using the
-    // `t` from this render would still say it in the old one, since the
-    // store update above hasn't re-rendered this component yet.
-    S.toast(translate(language, "language_updated"), "ok");
+
+    updateDisplay.mutate(
+      {
+        params: {
+          theme: BACKEND_THEME[themeChoice],
+          ...(BACKEND_LANGUAGE[language] ? { language: BACKEND_LANGUAGE[language] } : {}),
+        },
+        body: { email: userObject?.email, role: userObject?.role, usid: userObject?.usid },
+      },
+      {
+        // The confirmation reads in the language just switched *to* — using
+        // the `t` from this render would still say it in the old one, since
+        // the store update above hasn't re-rendered this component yet.
+        onSuccess: () => S.toast(translate(language, "language_updated"), "ok"),
+      },
+    );
   };
 
   return (
@@ -62,8 +116,13 @@ export default function SettingsDisplayPage() {
             ))}
           </div>
 
-          <button className="btn btn-blue btn-sm" style={{ alignSelf: "flex-end" }} onClick={save}>
-            {t("save_changes")}
+          <button
+            className="btn btn-blue btn-sm"
+            style={{ alignSelf: "flex-end" }}
+            disabled={updateDisplay.isPending}
+            onClick={save}
+          >
+            {updateDisplay.isPending ? "Saving…" : t("save_changes")}
           </button>
         </div>
       </div>

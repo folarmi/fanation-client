@@ -7,6 +7,7 @@ const TABS: Array<[string, string]> = [
   ["/settings/notifications", "settings_notifications"],
   ["/settings/display", "settings_display"],
   ["/settings/privacy", "settings_privacy"],
+  ["/settings/preferences", "settings_preferences"],
 ];
 
 /** The category rail every settings page shares — reuses `.navi`/`.navi.on`,
@@ -33,11 +34,14 @@ export function SettingsNav() {
     Some open a real sub-page (change password, sessions); the ones that
     don't have one yet just toast, same as the rest of the app's
     not-built-yet links (AuthLegal's ToS/Privacy, Apple sign-in). */
-export function LinkRow({ label, danger, onClick }: { label: string; danger?: boolean; onClick: () => void }) {
+export function LinkRow({ label, danger, trailing, onClick }: { label: string; danger?: boolean; trailing?: React.ReactNode; onClick: () => void }) {
   return (
     <div className="row between" style={{ padding: "13px 18px", cursor: "pointer" }} onClick={onClick}>
       <span className={"t14 b6" + (danger ? " coral" : "")}>{label}</span>
-      <Icon n="chevronRight" s={15} c={danger ? "var(--coral-ink)" : "var(--muted)"} />
+      <div className="row gap8" style={{ alignItems: "center" }}>
+        {trailing}
+        <Icon n="chevronRight" s={15} c={danger ? "var(--coral-ink)" : "var(--muted)"} />
+      </div>
     </div>
   );
 }
