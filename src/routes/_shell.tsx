@@ -7,6 +7,7 @@ import { ThemeToggle } from "@/components/theme";
 import { ModalHost } from "@/components/modals";
 import { ChatPopups } from "@/components/chat-popups";
 import RouteFallback from "@/components/route-fallback";
+import { SearchResults } from "@/components/search-results";
 import { useFetchProfile } from "@/hooks/apiHooks";
 import { useAppSelector } from "@/services/hook";
 import { RootState } from "@/services/store";
@@ -258,10 +259,7 @@ export default function AppLayout() {
               on a phone the search field just wants to fill the bar, not
               center in it. */}
           <div className="grow hide-sm" />
-          <div className="search">
-            <Icon n="search" s={17} />
-            <input placeholder={t("search_placeholder")} />
-          </div>
+          <SearchResults />
           <div className="grow" />
           {/* Browse ⇄ Studio. Hidden on a phone — the drawer carries the same switch,
               and five controls do not fit across 390px without shrinking the search

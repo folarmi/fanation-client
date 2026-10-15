@@ -2,40 +2,34 @@
 //
 // Ported from the old project's NotificationsContext. Real functionality
 // kept: fetching the user's notifications, listening for live Firebase push
-// messages, and refetching when one arrives. Changed to fit this project:
+// messages, and refetching when one arrives. Changed to fit this project —
+// see prior history for the @/lib/hook -> @/services/hook etc. renames.
 //
-//   - List fetch now goes through useInfiniteGetData (same hook FeedPage
-//     uses), not a single GET with a hardcoded page=0&size=100 — so the
-//     Notifications page can paginate with InfiniteLoader like every other
-//     list in this project.
-//   - `markAsRead` is dropped entirely, not just moved. The real response
-//     ({ subject, to, from, message, createdAt, attachments, updatedAt })
-//     has no id field at all — confirmed from an actual payload — so there's
-//     nothing to PATCH `notifications/{id}/read` with. The old project's own
-//     page used `key={createdAt}` for exactly this reason; it never had a
-//     working mark-as-read either. If the backend adds a stable id later,
-//     bring back a `useMarkNotificationRead(id)` hook the same way
-//     useDeleteComment(commentId)/usePollVote(publicId, choiceId) take their
-//     id — as an argument, called from inside the row that owns it.
-//   - "Mark all as read": not implemented, same reason plus no bulk endpoint.
-//   - `liveNotification`/`clearLiveNotification` state is dropped — the old
-//     page's own JSX never rendered it, so it had no UI. An incoming push
-//     now goes straight to this project's existing toast (`S.toast`, via
-//     useAppStore) instead of a bespoke unused state field, plus the same
-//     OS-level `Notification(...)` popup the old version showed.
+// Real-ified again for the NEW notification shape (confirmed from a real
+// payload, replacing the old email-style {subject,to,from,message} one that
+// had no id):
+//   { id, type, category, icon, actorUsername, actorName, actorAvatarUrl,
+//     body, entityType, entityId, amount, currency, read, createdAt }
+// This one HAS an id and a `read` flag, which the old shape never did — see
+// the markAsRead note below for what that does and doesn't unlock yet.
 //
-// NEEDS CONFIRMATION before this compiles:
-//   1. `onMessageListener` — imported from "@/services/firebase" below. The
+// NEEDS CONFIRMATION before trusting this fully:
+//   1. No mark-as-read ENDPOINT has been confirmed — only the new `read`
+//      field on each item. markAsRead below is local/optimistic only (same
+//      pattern this app already uses for mute/block before a real backend
+//      existed): it updates this session's view immediately, but a refetch
+//      will revert it to whatever the server still has, since nothing is
+//      actually persisted. Wire a real PATCH/PUT call in here the moment
+//      one exists — this is the one place to change it.
+//   2. The list endpoint URL itself (`notifications?email=...`) is
+//      unconfirmed to have changed alongside the response shape — kept
+//      as-is since nothing said otherwise. Page envelope handled
+//      defensively (flat array per page, or a {content:[...]} wrapper)
+//      since which one this new system uses isn't confirmed either.
+//   3. `onMessageListener` — imported from "@/services/firebase" below. The
 //      old project had this in "@/oauth/firebaseConfig". If this project's
 //      firebase.ts doesn't export it yet, it needs adding there (same shape:
 //      returns a Promise that resolves once per incoming message).
-//   2. Pagination: the endpoint returns a plain array per page, not a
-//      Page<T>-style wrapper with totalPages/last — confirmed from a real
-//      payload, which is why `notifications` below just flattens
-//      `data.pages` directly. If useInfiniteGetData's own hasNextPage logic
-//      expects that wrapper to decide whether more pages exist, confirm it
-//      still works against a plain array (most likely it just compares
-//      returned-length to pageSize, which is fine here).
 
 import {
   createContext,
@@ -43,6 +37,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
   type ReactNode,
 } from "react";
 import { useInfiniteGetData } from "@/hooks/api/use-api";
@@ -51,15 +46,25 @@ import type { RootState } from "@/services/store";
 import { useAppStore } from "@/lib/core";
 import { onMessageListener } from "@/services/firebase";
 
-/** Real shape, confirmed from an actual payload — note there is no id. */
+/** Real shape, confirmed from an actual payload. Only "MONETIZATION" and
+ *  "NEW_SUBSCRIBER" are confirmed values for category/type — both are kept
+ *  as open string types rather than narrow unions since more almost
+ *  certainly exist. */
 export interface NotificationItem {
-  subject: string;
-  to: string;
-  from: string | null;
-  message: string;
+  id: number;
+  type: string;
+  category: string;
+  icon: string;
+  actorUsername: string | null;
+  actorName: string | null;
+  actorAvatarUrl: string | null;
+  body: string;
+  entityType: string | null;
+  entityId: string | null;
+  amount: number | null;
+  currency: string | null;
+  read: boolean;
   createdAt: string;
-  attachments: unknown;
-  updatedAt: string;
 }
 
 interface FCMPayload {
@@ -76,6 +81,8 @@ interface NotificationsContextType {
   isFetchingNextPage: boolean;
   fetchNextPage: () => void;
   refetchNotifications: () => void;
+  /** Local/optimistic only — see the file header's note #1. */
+  markAsRead: (id: number) => void;
 }
 
 const NotificationsContext = createContext<
@@ -104,12 +111,29 @@ export const NotificationsProvider = ({
     enabled: !!userObject?.email,
   });
 
-  // Each page IS the array of notifications — confirmed from a real
-  // payload, no { data: { content: [...] } } wrapper like the contents
-  // endpoint has.
   const notifications: NotificationItem[] = useMemo(
-    () => data?.pages?.flatMap((page: any) => page ?? []) ?? [],
+    () =>
+      data?.pages?.flatMap(
+        (page: any) => (Array.isArray(page) ? page : (page?.content ?? [])) ?? [],
+      ) ?? [],
     [data],
+  );
+
+  // Local/optimistic read-tracking — see file header note #1. Ids marked
+  // here render as read immediately; a refetch (e.g. a new push arriving)
+  // drops anything the server doesn't also say is read, since there's
+  // nothing real persisted yet.
+  const [locallyRead, setLocallyRead] = useState<Set<number>>(new Set());
+  const markAsRead = useCallback((id: number) => {
+    setLocallyRead((prev) => new Set(prev).add(id));
+  }, []);
+
+  const notificationsWithLocalRead = useMemo(
+    () =>
+      notifications.map((n) =>
+        locallyRead.has(n.id) && !n.read ? { ...n, read: true } : n,
+      ),
+    [notifications, locallyRead],
   );
 
   const handleIncomingMessage = useCallback(
@@ -171,12 +195,13 @@ export const NotificationsProvider = ({
   return (
     <NotificationsContext.Provider
       value={{
-        notifications,
+        notifications: notificationsWithLocalRead,
         isLoading,
         hasNextPage: !!hasNextPage,
         isFetchingNextPage,
         fetchNextPage,
         refetchNotifications: refetch,
+        markAsRead,
       }}
     >
       {children}

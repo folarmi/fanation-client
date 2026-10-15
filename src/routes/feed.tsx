@@ -37,14 +37,23 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppStore } from "@/lib/core";
-import { Avatar, CoinBadge, Icon, Loop, Photo, Scrim, SIZES, Verified } from "@/lib/ui";
+import {
+  Avatar,
+  CoinBadge,
+  Icon,
+  Loop,
+  Photo,
+  Scrim,
+  SIZES,
+  Verified,
+} from "@/lib/ui";
 import { FollowBtn, PostCard } from "@/components/post-card";
 import { useGetData, useInfiniteGetData } from "@/hooks/api/use-api"; // confirm useInfiniteGetData exists here — it's the paginated counterpart to useGetData
 import { useAppSelector } from "@/services/hook";
 import { RootState } from "@/services/store";
 import { useWebSocket } from "@/context/WebSocketContext";
 import { CreatorUser, PostCreator, StoryPost } from "@/utils/types";
-import type { RawContent } from "@/lib/adapters/content";
+import { unwrapFeedItem, type RawContent } from "@/lib/adapters/content";
 import { ACCEPT_ATTR } from "@/hooks/useFileQueue";
 import { formatTimeAgo } from "@/utils/helper";
 import { PostComposer } from "@/components/post-composer";
@@ -370,15 +379,23 @@ export default function FeedPage() {
     hasNextPage,
     isFetchingNextPage,
   } = useInfiniteGetData({
-    url: `contents?sort=createdDate,desc&liveStream=false`,
+    // GET contents (deprecated 11 Oct 2026, per the backend team's feed
+    // doc) -> GET contents/feed: same pagination envelope, now
+    // personalized/ranked server-side — but each item is wrapped as
+    // { source, score, content: <post> } rather than being the post
+    // directly (confirmed from a real payload). unwrapFeedItem below
+    // undoes that; without it every post field reads as undefined, which
+    // is why avatars/names briefly went blank after this endpoint switch.
+    url: `contents/feed?sort=createdDate,desc&liveStream=false`,
     queryKey: ["GetContents"],
     pageSize: 20,
   });
 
   const rawFeed: RawContent[] = useMemo(
     () =>
-      getTimelineContent?.pages?.flatMap((page: any) => page.data?.content) ??
-      [],
+      getTimelineContent?.pages?.flatMap((page: any) =>
+        (page.data?.content ?? []).map(unwrapFeedItem),
+      ) ?? [],
     [getTimelineContent],
   );
 
@@ -408,14 +425,19 @@ export default function FeedPage() {
     const all =
       (getAllCreators as { data?: { content?: CreatorUser[] } } | undefined)
         ?.data?.content || [];
-    const currentUserId = userObject?.usid;
+    // Was comparing creator.publicId against userObject?.usid — two
+    // different id schemes that were never confirmed to match (CreatorUser
+    // has no usid field, UserObject has no publicId field), so the viewer's
+    // own entry never actually got excluded. email exists and matches on
+    // both sides, same identifier every other self-exclusion check in this
+    // app already uses.
     return all.filter(
       (creator) =>
-        creator.publicId !== currentUserId &&
+        creator.email !== userObject?.email &&
         !S.blocked[creator.username] &&
         !S.muted[creator.username],
     );
-  }, [getAllCreators, userObject?.usid, S.blocked, S.muted]);
+  }, [getAllCreators, userObject?.email, S.blocked, S.muted]);
 
   // Real-ified from the mock CREATORS.filter((c) => c.live) list. The live
   // layer (useWebSocket().liveCreators) only carries {creatorId, sessionId,

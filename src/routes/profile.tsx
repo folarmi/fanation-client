@@ -198,6 +198,15 @@ export default function ProfilePage() {
     hasNextPage,
     isFetchingNextPage,
   } = useInfiniteGetData({
+    // Deliberately NOT contents/feed: the feed doc's Step 2 ("remove
+    // anything the user has already seen") applies unconditionally, even
+    // through a ?creator= filter — so a creator's own profile grid would
+    // start losing posts the instant they scrolled past them once (every
+    // PostCard auto-records a view at 50% visible, no click needed — see
+    // post-card.tsx's IntersectionObserver). A profile grid needs the
+    // complete history regardless of view state, which is exactly what the
+    // old listing still gives; contents/feed is for the ranked, no-repeats
+    // home feed, not this.
     url: `contents?creator=${contentEmail}&liveStream=false&sort=createdDate,desc`,
     queryKey: ["GetUserContent", contentEmail ?? ""],
     enabled: !!contentEmail, // don't fetch until we have the email

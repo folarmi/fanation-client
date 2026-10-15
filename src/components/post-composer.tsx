@@ -443,10 +443,20 @@ export function PostComposer({
   const [eventTime, setEventTime] = useState(""); // "HH:mm", local
   const { files, addFiles, removeFile, clear, totalMB } = useFileQueue();
 
-  // Runs once, on mount — this composer is only ever created fresh (the feed
-  // unmounts it entirely by rendering the compact card again), so there's no
-  // risk of re-adding the same files on a later re-render.
+  // Meant to run once, on mount — this composer is only ever created fresh
+  // (the feed unmounts it entirely by rendering the compact card again), so
+  // there's no risk of re-adding the same files on a later re-render.
+  // BUT: React 18 StrictMode (on in this app's main.tsx) deliberately
+  // double-invokes a fresh mount's effects in dev, and addFiles() appends
+  // rather than replacing — so without a guard, StrictMode's second pass
+  // appended the same initialFiles a second time, attaching every picked
+  // video/photo twice. The ref survives both passes (same component
+  // instance, state isn't reset between them), so it's what actually makes
+  // this idempotent instead of the empty dependency array alone.
+  const initialFilesAddedRef = useRef(false);
   useEffect(() => {
+    if (initialFilesAddedRef.current) return;
+    initialFilesAddedRef.current = true;
     if (initialFiles?.length) addFiles(initialFiles);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

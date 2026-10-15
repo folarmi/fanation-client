@@ -672,7 +672,7 @@ function PostMedia({ media }: { media: FeedPost["media"] }) {
  *  real creator — so passing it straight through would send a gift to the WRONG
  *  person. Start from whatever it returns (so the modal still gets every field
  *  it expects) and overwrite the identity with the post's real author. */
-function creatorForModal(post: FeedPost) {
+export function creatorForModal(post: FeedPost) {
   const base = byHandle(post.handle);
   const known = base.handle === post.handle;
   return {
@@ -684,7 +684,7 @@ function creatorForModal(post: FeedPost) {
 }
 
 /** The report / PPV modals were written against the mock `Post` shape. */
-function legacyPost(post: FeedPost, mine: boolean): Post {
+export function legacyPost(post: FeedPost, mine: boolean): Post {
   return {
     id: post.id,
     h: post.handle,
@@ -912,8 +912,13 @@ export function PostCard({
       )}
 
       <div onClick={(e) => e.stopPropagation()}>
-        {/* Locked / PPV — dormant until `visibility`/`price` exist on the payload. */}
-        {post.locked && !isUnlocked ? (
+        {/* Locked = subscribers-only, per the feed doc — a subscribed viewer
+         *  (isSub) sees it unlocked with no further action needed. The PPV
+         *  "Unlock · N coins" path is a separate, still-local-only purchase
+         *  flow this card already had — kept for whenever the backend
+         *  actually sends a per-post price, but only shown when it does,
+         *  since post.price is never fabricated when it's genuinely absent. */}
+        {post.locked && !isSub && !isUnlocked ? (
           <div className="locked" style={{ height: LOCKED_H }}>
             <Photo
               sizes={SIZES.feedCard}
@@ -929,32 +934,32 @@ export function PostCard({
                 <Icon n="lock" c="var(--blueL)" />
               </div>
               <div className="b7" style={{ color: "#fff" }}>
-                {isSub ? "Pay-per-view drop" : "Exclusive locked content"}
+                Exclusive locked content
               </div>
               <div className="row gap8">
-                {!isSub && (
+                <button
+                  className="btn btn-ghost btn-sm"
+                  onClick={() =>
+                    S.openModal("subscribe", creatorForModal(post))
+                  }
+                >
+                  Subscribe
+                </button>
+                {post.price != null && (
                   <button
-                    className="btn btn-ghost btn-sm"
-                    onClick={() =>
-                      S.openModal("subscribe", creatorForModal(post))
-                    }
+                    className="btn btn-blue btn-sm"
+                    onClick={() => S.openModal("ppv", legacyPost(post, mine))}
                   >
-                    Subscribe
+                    Unlock · {post.price} coins
                   </button>
                 )}
-                <button
-                  className="btn btn-blue btn-sm"
-                  onClick={() => S.openModal("ppv", legacyPost(post, mine))}
-                >
-                  Unlock · {post.price} coins
-                </button>
               </div>
             </div>
           </div>
         ) : (
           <div style={{ position: "relative" }}>
             <PostMedia media={post.media} />
-            {post.locked && isUnlocked && (
+            {post.locked && isUnlocked && !isSub && (
               <span
                 className="chip-mint onart"
                 style={{ position: "absolute", top: 10, left: 10, zIndex: 1 }}

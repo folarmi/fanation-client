@@ -14,14 +14,16 @@
 // studio/live.tsx's identity-mismatch notes), so this fetches the viewer's
 // own profile first to get it.
 //
-// ⚠️ Unconfirmed assumption: the response shape for GET .../following is
-// typed as a generic AppResponse in the API spec (no concrete schema), so
-// its actual `data` shape isn't documented. Handling the two shapes every
-// other list endpoint in this app actually uses (paginated {content: []},
-// or a flat array) — checked against real traffic, not guessed from thin
-// air, but not confirmed for this specific endpoint either. Adjust the
-// `following` extraction below if it turns out to be shaped differently.
-
+// Confirmed from a real payload capture: `data` is a flat array of plain
+// EMAIL strings (e.g. ["damisco005@gmail.com"]) — not objects, and not
+// usernames. That's what broke this the first time: the original version
+// expected {username} / {creator:{username}} objects and compared against
+// the target's USERNAME, so `f?.username` on a bare string was always
+// undefined and the match always failed regardless of actual follow state.
+// Since the list is email-keyed but every FollowBtn call site only has a
+// username, this resolves the target creator's email via GET
+// profile/{username} (same endpoint/shape LiveStreamPage.tsx and
+// creator.tsx already rely on) before comparing.
 import { useGetData } from "@/hooks/api/use-api";
 import { useAppSelector } from "@/services/hook";
 import type { RootState } from "@/services/store";
@@ -33,6 +35,15 @@ export function useFollowStatus(creatorUsername: string) {
   const myUsername = (myProfile as { data?: { username?: string } } | undefined)
     ?.data?.username;
 
+  const { data: creatorProfile } = useGetData({
+    url: `profile/${creatorUsername}`,
+    queryKey: ["GetProfileByUsername", creatorUsername],
+    enabled: !!creatorUsername,
+  });
+  const creatorEmail = (
+    creatorProfile as { data?: { email?: string } } | undefined
+  )?.data?.email;
+
   const { data, isLoading } = useGetData({
     url: `subscriptions/following?username=${encodeURIComponent(myUsername ?? "")}`,
     queryKey: ["GetFollowing", myUsername],
@@ -40,15 +51,21 @@ export function useFollowStatus(creatorUsername: string) {
   });
 
   const payload = (data as { data?: unknown } | undefined)?.data;
-  const following: Array<Record<string, unknown>> = Array.isArray(payload)
-    ? (payload as Array<Record<string, unknown>>)
-    : ((payload as { content?: Array<Record<string, unknown>> } | undefined)
-        ?.content ?? []);
+  // Flat array of emails is the confirmed shape; {content:[...]} kept as a
+  // defensive fallback in case this ever gets paginated.
+  const following: unknown[] = Array.isArray(payload)
+    ? payload
+    : ((payload as { content?: unknown[] } | undefined)?.content ?? []);
 
   const isFollowing = following.some((f) => {
-    const direct = f?.username;
-    const nested = (f?.creator as { username?: string } | undefined)?.username;
-    return direct === creatorUsername || nested === creatorUsername;
+    if (typeof f === "string") return f === creatorEmail;
+    const entry = f as { username?: string; email?: string; creator?: { username?: string; email?: string } };
+    return (
+      entry?.email === creatorEmail ||
+      entry?.username === creatorUsername ||
+      entry?.creator?.email === creatorEmail ||
+      entry?.creator?.username === creatorUsername
+    );
   });
 
   return { isFollowing, isLoading };

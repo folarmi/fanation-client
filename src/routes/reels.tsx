@@ -1,26 +1,32 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  CREATORS,
-  SEED_COMMENTS,
-  SEED_FEED,
-  fhash,
-  useAppStore,
-} from "@/lib/core";
-import {
-  Avatar,
-  Icon,
-  Loop,
-  Photo,
-  Scrim,
-  SIZES,
-  Verified,
-  reelFor,
-} from "@/lib/ui";
-import { FollowBtn } from "@/components/post-card";
+import { useAppStore } from "@/lib/core";
+import { Avatar, Icon, Loop, Scrim, Verified } from "@/lib/ui";
+import { FollowBtn, creatorForModal, legacyPost } from "@/components/post-card";
+import { useAppSelector } from "@/services/hook";
+import type { RootState } from "@/services/store";
+import { useInfiniteGetData } from "@/hooks/api/use-api";
+import { useContentInteractions } from "@/hooks/useContentInteractions";
+import { mapContentToFeedPost, type RawContent } from "@/lib/adapters/content";
 
 /**
  * Reels.
+ *
+ * Real-ified from the fully-mocked version (CREATORS array, fake
+ * likes/comments/captions). Deliberately NOT contents/feed, despite that
+ * being this app's real feed endpoint — same reasoning as profile.tsx's
+ * and search-results.tsx's identical note: the feed doc's Step 2 ("remove
+ * anything the user has already seen") is a per-user, per-content record
+ * that applies to ANY contents/feed query regardless of filter, not just
+ * the specific query that first showed it. A video already scrolled past
+ * once in the main feed (every PostCard auto-records a view at 50% visible
+ * — see post-card.tsx's IntersectionObserver) would vanish from Reels too,
+ * which is exactly backwards for a "browse videos" page — so this uses the
+ * plain listing, filtered to mediaType=VIDEO, same as before this endpoint
+ * existed. Reactions and comments go through the same useContentInteractions
+ * hook PostCard uses, so a like/comment here is the same real action as
+ * liking/commenting on the post from the main feed — these aren't a
+ * separate "reel" entity.
  *
  * The layout is Instagram's desktop one, deliberately: a single 9:16 frame that
  * takes the height of the window, the caption in a column to its left, the
@@ -33,61 +39,56 @@ import { FollowBtn } from "@/components/post-card";
  * there is no "Reel 3/16" counter, no "scroll or ↑ ↓" hint and no up-next
  * thumbnail. None of the three exist in any version of Instagram and each one
  * reads as scaffolding. The up-next *prefetch* those visuals were doing is
- * kept below, just without a picture of itself on screen.
- *
- * One thing Instagram has that this does not: a mute button. Our clips carry no
- * audio track at all, so it would be a control wired to nothing.
+ * dropped too — there's no cheap still-frame thumbnail for a real video the
+ * way the mock's photo pool had one.
  */
 
-/**
- * Copy for a reel.
- *
- * A creator who has posted in the feed speaks in their own words here — the
- * caption is their first post, which keeps one voice per creator across the
- * app. The rest draw from a small deck by hash. Sixteen reels carrying one
- * identical line is the single loudest tell that a demo is a mock.
- */
-const FALLBACK_CAPS = [
-  "Behind the scenes from Friday's shoot 🎬",
-  "Raw take, no edits. Subscribers get the full cut.",
-  "This one took four hours and I'd do it again ✨",
-  "Testing something new — tell me if it lands.",
-  "Two minutes of what the last two weeks looked like.",
-];
-
-function captionFor(handle: string): string {
-  const own = SEED_FEED.find((p) => p.h === handle && p.text);
-  return own?.text || FALLBACK_CAPS[fhash(handle) % FALLBACK_CAPS.length];
-}
-
-/** Counts that differ per creator. Deterministic, so they survive a reload. */
 const kfmt = (n: number) =>
   n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n);
-const likesFor = (h: string) => 6200 + (fhash(`l${h}`) % 46000);
-const cmtsFor = (h: string) => 140 + (fhash(`c${h}`) % 1900);
-
-/* A rotation of the whole pool rather than `seedCommentsFor`'s two — the panel
-   scrolls, so it wants a list, and rotating by a per-creator offset keeps it
-   deterministic and free of repeats without a second seed pool to maintain. */
-const reelCommentsFor = (h: string) => {
-  const off = fhash(`rc${h}`) % SEED_COMMENTS.length;
-  return [...SEED_COMMENTS.slice(off), ...SEED_COMMENTS.slice(0, off)];
-};
 
 export default function ReelsPage() {
   const S = useAppStore();
+  const { userObject } = useAppSelector((state: RootState) => state.auth);
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [liked, setLiked] = useState<Record<number, boolean>>({});
   const [showComments, setShowComments] = useState(false);
   const [ctext, setCtext] = useState("");
-  const ix = ((i % CREATORS.length) + CREATORS.length) % CREATORS.length;
-  const c = CREATORS[ix];
-  const isLiked = !!liked[ix];
-  const { still, loop } = reelFor(c.handle);
-  const likes = likesFor(c.handle);
-  const cmtId = `reel-${c.handle}`;
-  const myComments = S.comments[cmtId] ?? [];
+
+  const {
+    data: reelsData,
+    isLoading: reelsLoading,
+    fetchNextPage,
+    hasNextPage,
+  } = useInfiniteGetData({
+    url: `contents?mediaType=VIDEO&liveStream=false&sort=createdDate,desc`,
+    queryKey: ["GetReels"],
+    pageSize: 10,
+  });
+
+  const rawReels: RawContent[] = useMemo(
+    () => reelsData?.pages?.flatMap((page: any) => page.data?.content) ?? [],
+    [reelsData],
+  );
+  const reels = useMemo(
+    () => rawReels.map((r) => mapContentToFeedPost(r, userObject?.email)),
+    [rawReels, userObject?.email],
+  );
+
+  const ix = reels.length
+    ? ((i % reels.length) + reels.length) % reels.length
+    : 0;
+  const post = reels[ix];
+
+  // Load the next page once there are only a couple of reels left to swipe
+  // through, so scrolling never outruns what's been fetched.
+  useEffect(() => {
+    if (hasNextPage && reels.length - ix <= 2) fetchNextPage();
+  }, [ix, reels.length, hasNextPage, fetchNextPage]);
+
+  const { react, removeReaction, addComment } = useContentInteractions(
+    post?.id ?? "",
+    userObject?.email,
+  );
 
   // A reel's own comments belong to it alone — swiping to the next one closes the panel.
   useEffect(() => {
@@ -97,7 +98,7 @@ export default function ReelsPage() {
   const sendComment = () => {
     const v = ctext.trim();
     if (!v) return;
-    S.addComment(cmtId, v);
+    addComment({ message: v });
     setCtext("");
   };
 
@@ -114,13 +115,6 @@ export default function ReelsPage() {
     return () => window.removeEventListener("keydown", h);
   }, []);
 
-  /* Warm the next frame. The old build did this with a visible thumbnail in the
-     rail; the thumbnail was the part that had to go, not the prefetch. */
-  useEffect(() => {
-    const im = new Image();
-    im.src = reelFor(CREATORS[(ix + 1) % CREATORS.length].handle).still;
-  }, [ix]);
-
   /* The seek line reads the real <video>. `Loop` is vendored and shared with the
      admin build, and it exposes no ref — so rather than add a prop to a file that
      has to stay byte-identical in two places, the element is found underneath the
@@ -136,7 +130,7 @@ export default function ReelsPage() {
     };
     v.addEventListener("timeupdate", on);
     return () => v.removeEventListener("timeupdate", on);
-  }, [ix, loop]);
+  }, [ix, post?.media]);
 
   /* A snap feed answers the wheel — that is the desktop gesture, and a trackpad
      is what most people will use. The cooldown is what stops one flick of an
@@ -188,6 +182,26 @@ export default function ReelsPage() {
     </div>
   );
 
+  if (reelsLoading && reels.length === 0) {
+    return (
+      <div className="reelroot row center">
+        <span className="muted t14">Loading reels…</span>
+      </div>
+    );
+  }
+
+  if (!post) {
+    return (
+      <div className="reelroot col center gap8">
+        <Icon n="live" s={32} c="var(--muted)" />
+        <span className="muted t14">No video posts yet</span>
+      </div>
+    );
+  }
+
+  const isLiked = post.myReaction === "LIKE";
+  const videoUrl = post.media[0]?.url;
+
   return (
     <div
       className="reelroot"
@@ -199,36 +213,18 @@ export default function ReelsPage() {
         <div className="reelcard" ref={cardRef} onClick={onCardClick}>
           {/* `key` forces a fresh <video> per reel: without it React reuses the
               element and the old frame hangs for a beat over the new source. */}
-          {loop ? (
-            <Loop
-              key={c.id}
-              src={loop}
-              poster={still}
-              active={!paused}
-              priority
-            />
-          ) : (
-            <Photo sizes={SIZES.reel} src={still} seed={c.id} />
+          {videoUrl && (
+            <Loop key={post.id} src={videoUrl} active={!paused} priority />
           )}
 
-          {/* The frames are real photographs and a third of them are bright, so
-              the top wash is unconditional — the live badge sits in it. The
-              bottom wash only exists when the caption is over the video, which
-              below 1360px it is; `.reelscrim` is display:none above that. */}
+          {/* The frames are real video and plenty are bright, so the top wash
+              is unconditional — same treatment the bottom wash gets when the
+              caption sits over the video (below 1360px; `.reelscrim` is
+              display:none above that). */}
           <Scrim from={0.42} height="20%" top />
           <div className="reelscrim">
             <Scrim from={0.85} height="46%" />
           </div>
-
-          {c.live && (
-            <div
-              className="badge-live"
-              style={{ position: "absolute", top: 14, left: 14, zIndex: 3 }}
-            >
-              <span className="dot" />
-              LIVE
-            </div>
-          )}
 
           {paused && (
             <div
@@ -258,28 +254,26 @@ export default function ReelsPage() {
             pause handler, so none of this needs stopPropagation. */}
         <div className="reelmeta">
           <div className="row gap8" style={{ marginBottom: 9 }}>
-            <Link to={c.live ? `/live/${c.handle}` : `/creator/${c.handle}`}>
-              <Avatar
-                name={c.name}
-                size={38}
-                ring={c.live ? "var(--coral)" : undefined}
-              />
+            <Link to={`/creator/${post.handle}`}>
+              <Avatar name={post.who} src={post.avatar} size={38} />
             </Link>
             <Link
-              to={`/creator/${c?.handle}`}
+              to={`/creator/${post.handle}`}
               className="row gap6 b7 t14 reelname uname"
             >
-              {c.name.split(" ")[0]} {c.v && <Verified s={13} />}
+              {post.who.split(" ")[0]} {post.verified && <Verified s={13} />}
             </Link>
-            <FollowBtn username={c?.handle} />
+            {post.authorEmail !== userObject?.email && (
+              <FollowBtn username={post.handle} />
+            )}
           </div>
-          <div className="t14 reelcap">{captionFor(c.handle)}</div>
+          {post.text && <div className="t14 reelcap">{post.text}</div>}
         </div>
 
         <div className="reelacts">
           <div
             className="reelact"
-            onClick={() => setLiked((m) => ({ ...m, [ix]: !m[ix] }))}
+            onClick={() => (isLiked ? removeReaction() : react("LIKE"))}
           >
             <div className="reelic">
               <Icon
@@ -290,20 +284,25 @@ export default function ReelsPage() {
                   : {})}
               />
             </div>
-            <span className="reelnum">{kfmt(likes + (isLiked ? 1 : 0))}</span>
+            <span className="reelnum">{kfmt(post.counts.reactions)}</span>
           </div>
           {act(
             "comment",
-            kfmt(cmtsFor(c.handle) + myComments.length),
+            kfmt(post.counts.comments),
             () => setShowComments((v) => !v),
             showComments ? { c: "var(--blueL-ink)" } : undefined,
           )}
-          {act("gift", "Gift", () => S.openModal("gift", c))}
+          {act("gift", "Gift", () =>
+            S.openModal("gift", creatorForModal(post)),
+          )}
           {act("repost", "Share", () =>
-            S.toast(`Link copied — fanation.app/r/${c.handle}`),
+            S.toast(`Link copied — fanation.app/feed/${post.id}`),
           )}
           {act("more", "More", () =>
-            S.openModal("report", { id: `reel-${c.handle}`, h: c.handle }),
+            S.openModal(
+              "report",
+              legacyPost(post, post.authorEmail === userObject?.email),
+            ),
           )}
         </div>
 
@@ -335,35 +334,24 @@ export default function ReelsPage() {
               <span className="b7 t14">Comments</span>
             </div>
             <div className="reelcomments-list">
-              {reelCommentsFor(c.handle).map(([name, handle, text], i) => (
-                <div
-                  key={i}
-                  className="row gap10"
-                  style={{ padding: "8px 0", alignItems: "flex-start" }}
-                >
-                  <Avatar name={name} size={32} />
-                  <div className="col">
-                    <span className="t13">
-                      <b className="uname">{name}</b>{" "}
-                      <span className="muted2">@{handle}</span>
-                    </span>
-                    <span className="t14">{text}</span>
-                  </div>
+              {post.comments.length === 0 && (
+                <div className="muted t13" style={{ padding: "12px 0" }}>
+                  No comments yet. Say hello 👋
                 </div>
-              ))}
-              {myComments.map((text, i) => (
+              )}
+              {post.comments.map((c) => (
                 <div
-                  key={`m${i}`}
+                  key={c.id}
                   className="row gap10"
                   style={{ padding: "8px 0", alignItems: "flex-start" }}
                 >
-                  <Avatar name="You" size={32} />
+                  <Avatar name={c.who} src={c.avatar} size={32} />
                   <div className="col">
                     <span className="t13">
-                      <b className="uname">You</b>{" "}
-                      <span className="muted2">@yourhandle · now</span>
+                      <b className="uname">{c.who}</b>{" "}
+                      <span className="muted2">@{c.handle}</span>
                     </span>
-                    <span className="t14">{text}</span>
+                    <span className="t14">{c.text}</span>
                   </div>
                 </div>
               ))}

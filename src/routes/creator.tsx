@@ -53,6 +53,11 @@ export default function CreatorProfilePage() {
     hasNextPage,
     isFetchingNextPage,
   } = useInfiniteGetData({
+    // Deliberately NOT contents/feed — see profile.tsx's identical note. A
+    // profile grid needs this creator's complete post history regardless of
+    // the viewer's view state; contents/feed's Step 2 ("remove anything
+    // already seen", unconditional even through ?creator=) would start
+    // dropping posts the moment the viewer scrolled past them once.
     url: `contents?creator=${creatorProfile?.email}&liveStream=false&sort=createdDate,desc`,
     queryKey: ["GetUserContent", creatorProfile?.email ?? ""],
     enabled: !!creatorProfile?.email, // don't fetch until we have the email

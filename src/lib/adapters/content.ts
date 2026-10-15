@@ -13,6 +13,39 @@ import type { StoryPost, MediaFile, PostComment } from "@/utils/types";
 /** Alias kept so existing imports of `RawContent` keep working. */
 export type RawContent = StoryPost;
 
+/** GET contents/feed's actual item shape, confirmed from a real payload —
+ *  NOT the flat post the deprecated GET contents returned. Each entry is
+ *  `{ source, score, content: <the actual post> }`: `score` is backend
+ *  tuning only (never shown), `source` is the "why you're seeing this"
+ *  pile ("trending" confirmed; "subscription"/"recommendation" per the
+ *  feed doc but not yet seen on a real payload). */
+export interface FeedItem {
+  source?: string;
+  score?: number;
+  content: RawContent;
+}
+
+/** Unwraps one GET contents/feed entry to the real post, carrying `source`
+ *  along as `__feedSource` so mapContentToFeedPost can still surface it.
+ *  Also works unchanged on a plain RawContent (no `.content` wrapper) —
+ *  every other endpoint (contents/stories, contents/saves, contents/{id})
+ *  returns posts unwrapped already, so call sites that might see either
+ *  shape don't need their own branching.
+ *
+ *  Checks for `.content.publicId` specifically, not just `.content` — a
+ *  plain RawContent (StoryPost) has its own vestigial, always-empty-in-
+ *  practice `content?: any` field, which would otherwise be mistaken for
+ *  the feed wrapper on an already-unwrapped post. */
+export function unwrapFeedItem(
+  item: unknown,
+): RawContent & { __feedSource?: string } {
+  const wrapper = item as { source?: string; content?: Record<string, unknown> };
+  if (wrapper?.content && typeof wrapper.content === "object" && "publicId" in wrapper.content) {
+    return { ...(wrapper.content as unknown as RawContent), __feedSource: wrapper.source };
+  }
+  return item as RawContent;
+}
+
 export type FeedMediaKind = "PHOTO" | "VIDEO" | "AUDIO" | "DOCUMENT";
 
 export interface FeedMedia {
@@ -70,6 +103,10 @@ export interface FeedPost {
 
   locked: boolean;
   price?: number;
+  /** "subscription" | "recommendation" | "trending" per the feed doc — only
+   *  cosmetic (a "why you're seeing this" badge), never confirmed from a
+   *  real payload yet. Optional; nothing renders it today. */
+  source?: string;
 
   counts: {
     reactions: number;
@@ -199,6 +236,21 @@ export function mapContentToFeedPost(
 
   const comments = (raw?.comments ?? []).map((c) => mapComment(c, viewerEmail));
 
+  // GET contents/feed (replacing the deprecated GET contents) puts each post
+  // behind an `accessType` field — confirmed from a real payload as
+  // "FREE" for an unlocked post. Treated as locked whenever it's present
+  // and NOT "FREE" (covers whatever the paid value turns out to be —
+  // "PAID"/"SUBSCRIBERS_ONLY"/etc. — without needing every one confirmed);
+  // absent entirely (every other endpoint — stories, saves, a single post
+  // by id) defaults to unlocked, same as before this existed.
+  // `__feedSource` is unwrapFeedItem's doing — the wrapper's `source` field
+  // ("trending" confirmed; "subscription"/"recommendation" per the feed doc
+  // but not yet seen on a real payload), carried through since the raw post
+  // itself never had it.
+  const feedMeta = raw as unknown as { accessType?: string; __feedSource?: string };
+  const locked = !!feedMeta.accessType && feedMeta.accessType !== "FREE";
+  const source = feedMeta.__feedSource;
+
   return {
     id: raw?.publicId,
     authorEmail: raw?.createdBy,
@@ -229,10 +281,12 @@ export function mapContentToFeedPost(
     pollClosed: pollExpiresAt ? Date.now() > Date.parse(pollExpiresAt) : false,
     pollDuration: raw?.pollDuration,
 
-    // Not sent by the backend yet — stays false/undefined until StoryPost
-    // grows a `visibility`/`price` field.
-    locked: false,
+    locked,
+    // No per-post price in the feed doc — locked means "subscribers only",
+    // not a separate pay-per-view amount. Stays undefined until/unless the
+    // backend actually sends one.
     price: undefined,
+    source,
 
     counts: {
       reactions: raw?.meta?.reactionCount ?? reactions.length,

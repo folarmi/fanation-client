@@ -219,6 +219,7 @@ const LIST_KEYS = [
   ["GetContents"],
   ["GetUserContent"],
   ["GetStories"],
+  ["GetReels"],
 ] as const;
 
 /** Single-post cache shaped { data: <post with nested comments/replies> }. */
