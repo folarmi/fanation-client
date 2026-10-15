@@ -93,6 +93,19 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
       )
       .filter((h): h is string => !!h);
 
+    // TEMP DIAGNOSTIC — remove once confirmed. GET subscriptions/following
+    // turned out to be a flat array of EMAILS, not usernames or objects, a
+    // shape nothing here anticipated the first time either — this checks
+    // whether GET profile/block has the same surprise. Every S.blocked
+    // check in this app is keyed by USERNAME (S.blocked[creator.username]),
+    // so if this list is actually emails, hydration "succeeds" with no
+    // error but silently never filters anyone after a refresh.
+    if (blockedData !== undefined) {
+      console.log("[blocked-hydration] raw profile/block response:", blockedData, {
+        extractedHandles: handles,
+      });
+    }
+
     if (handles.length) hydrateBlocked(handles);
   }, [blockedData, hydrateBlocked]);
 

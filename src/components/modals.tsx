@@ -822,7 +822,7 @@
 // }
 
 import { useEffect, useRef, useState } from "react";
-import { CREATORS, REPORT_REASONS, useAppStore } from "@/lib/core";
+import { CREATORS, useAppStore } from "@/lib/core";
 import type { Creator, Post } from "@/lib/core";
 import { Avatar, Icon, Photo, Verified, mediaFor, poolFor } from "@/lib/ui";
 import { LinkRow } from "@/components/settings-nav";
@@ -830,6 +830,8 @@ import { useLogout } from "@/hooks/auth/use-logout";
 import { useNavigate } from "react-router-dom";
 import { PostComposer } from "@/components/post-composer";
 import { StoryComposer } from "@/components/story-composer";
+import { useCustomMutation } from "@/hooks/api/use-api";
+import type { FeedPost } from "@/lib/adapters/content";
 
 /** Global modal host — open from anywhere via store.openModal(type, data). */
 export function ModalHost() {
@@ -867,7 +869,7 @@ export function ModalHost() {
     gift: <GiftModal c={modal.d as Creator} />,
     ppv: <PpvModal p={modal.d as Post} />,
     tip: <TipModal c={modal.d as Creator} />,
-    report: <ReportModal p={modal.d as Post} />,
+    report: <ReportModal p={modal.d as FeedPost} />,
     compose: <ComposeModal />,
     storyCompose: <StoryComposeModal />,
     payout: <PayoutModal />,
@@ -1165,9 +1167,41 @@ function TipModal({ c = CREATORS[0] }: { c?: Creator }) {
   );
 }
 
-function ReportModal({ p }: { p: Post }) {
+// Real-ified from a fully local/mock action (S.report just set a flag in the
+// store and toasted — POST /reports was never a real endpoint) against the
+// actual POST profile/report schema: { reportedUserEmail (required), type
+// (required enum), reported (optional free text) }. The old 7-option mock
+// list (REPORT_REASONS) doesn't correspond to the real 4-value enum
+// (C_AB/L_CHAT/U_AB/OTHER — exact meaning of the abbreviations isn't
+// documented, only the values), so it's replaced with labels for the 3 that
+// make sense for "report this post": content policy violation, user
+// harassment, or other. L_CHAT is dropped from this modal specifically —
+// it reads as "live chat" abuse, not applicable to a post/reel report; wire
+// it in separately if a report action is ever added to the live chat panel.
+const REPORT_TYPES: Array<[string, string]> = [
+  ["C_AB", "Content violates guidelines"],
+  ["U_AB", "Harassment or abusive behavior"],
+  ["OTHER", "Other"],
+];
+
+function ReportModal({ p }: { p: FeedPost }) {
   const { report, closeModal } = useAppStore();
-  const [sel, setSel] = useState<number | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+  const [details, setDetails] = useState("");
+
+  const reportMutation = useCustomMutation({
+    endpoint: "profile/report",
+    successMessage: () => "Report submitted — Trust & Safety reviews within 24h",
+    onSuccessCallback: () => {
+      // Local-only bookkeeping (no confirmed "did I report this" GET
+      // endpoint to check instead) — purely drives the post menu's
+      // "Reported ✓" state, same as before this was wired to the real API.
+      report(p.id, sel ?? "OTHER");
+      closeModal();
+    },
+    onError: () => {},
+  });
+
   return (
     <>
       <div className="row between" style={{ marginBottom: 6 }}>
@@ -1177,42 +1211,52 @@ function ReportModal({ p }: { p: Post }) {
         </button>
       </div>
       <div className="muted t13" style={{ marginBottom: 14 }}>
-        Your report is anonymous. @{p?.h} won&apos;t know who reported.
+        Your report is anonymous. @{p?.handle} won&apos;t know who reported.
       </div>
       <div className="col gap6" style={{ marginBottom: 12 }}>
-        {REPORT_REASONS.map((r, i) => (
+        {REPORT_TYPES.map(([type, label]) => (
           <label
-            key={i}
+            key={type}
             className="row gap10 hair t13 b6"
-            onClick={() => setSel(i)}
+            onClick={() => setSel(type)}
             style={{
               padding: "10px 12px",
               borderRadius: 10,
               cursor: "pointer",
-              borderColor: sel === i ? "var(--coral)" : "var(--line)",
-              background: sel === i ? "rgba(243,106,70,.06)" : "",
+              borderColor: sel === type ? "var(--coral)" : "var(--line)",
+              background: sel === type ? "rgba(243,106,70,.06)" : "",
             }}
           >
             <input
               type="radio"
-              checked={sel === i}
-              onChange={() => setSel(i)}
+              checked={sel === type}
+              onChange={() => setSel(type)}
             />
-            {r}
+            {label}
           </label>
         ))}
       </div>
+      <textarea
+        className="input"
+        placeholder="Add details (optional)"
+        rows={2}
+        value={details}
+        onChange={(e) => setDetails(e.target.value)}
+        style={{ marginBottom: 12, resize: "none", width: "100%" }}
+      />
       <button
         className="btn btn-red btn-block"
-        disabled={sel == null}
+        disabled={sel == null || !p?.authorEmail || reportMutation.isPending}
         onClick={() => {
-          if (sel != null) {
-            report(p.id, REPORT_REASONS[sel]);
-            closeModal();
-          }
+          if (!sel || !p?.authorEmail) return;
+          reportMutation.mutate({
+            reportedUserEmail: p.authorEmail,
+            type: sel,
+            ...(details.trim() ? { reported: details.trim() } : {}),
+          });
         }}
       >
-        Submit report
+        {reportMutation.isPending ? "Submitting…" : "Submit report"}
       </button>
       <div className="row center muted2 t12" style={{ marginTop: 10 }}>
         False reports may limit your account

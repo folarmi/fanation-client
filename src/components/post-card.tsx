@@ -848,7 +848,7 @@ export function PostCard({
               ic: "flag",
               t: "Report post",
               danger: true,
-              fn: () => S.openModal("report", legacyPost(post, mine)),
+              fn: () => S.openModal("report", post),
             },
       ];
 

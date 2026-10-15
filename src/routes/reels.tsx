@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAppStore } from "@/lib/core";
 import { Avatar, Icon, Loop, Scrim, Verified } from "@/lib/ui";
-import { FollowBtn, creatorForModal, legacyPost } from "@/components/post-card";
+import { FollowBtn, creatorForModal } from "@/components/post-card";
 import { useAppSelector } from "@/services/hook";
 import type { RootState } from "@/services/store";
 import { useInfiniteGetData } from "@/hooks/api/use-api";
@@ -298,12 +298,7 @@ export default function ReelsPage() {
           {act("repost", "Share", () =>
             S.toast(`Link copied — fanation.app/feed/${post.id}`),
           )}
-          {act("more", "More", () =>
-            S.openModal(
-              "report",
-              legacyPost(post, post.authorEmail === userObject?.email),
-            ),
-          )}
+          {act("more", "More", () => S.openModal("report", post))}
         </div>
 
         {/* A side panel next to the video on desktop — not an overlay on top of

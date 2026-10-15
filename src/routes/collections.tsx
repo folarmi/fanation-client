@@ -1,16 +1,125 @@
-import { useState } from "react";
+// src/routes/collections.tsx
+//
+// Real-ified from the fully-mocked version (S.myPosts/S.saved,
+// CREATORS.filter(S.subs), CREATORS.filter(S.follows)) — none of those
+// three mock mechanisms reflect real data anywhere in this app.
+//
+//   - Bookmarks: same query bookmarks.tsx already had built (but never
+//     routed) — GET contents/saves?saveType=BOOKMARK. Rendered via the
+//     real PostCard, same as the main feed, rather than the old custom
+//     thumbnail grid — PostCard already handles locked/reaction/comment
+//     state correctly and this avoids re-wiring that a second time.
+//   - Subscriptions: GET subscriptions?subscriberEmail=. Confirmed fields
+//     (from isActivelySubscribed, already used elsewhere) are just
+//     `creator` and `endDate` — no confirmed tier/fee/status field, so
+//     nothing beyond those two is shown (the old mock's "Renews Aug 17"
+//     was fabricated; this shows the real endDate or nothing).
+//   - Following: GET subscriptions/following?username=. Confirmed from a
+//     real payload to return a flat array of EMAILS, not profile objects
+//     — cross-referenced against profile/creators (same bulk-fetch +
+//     email-match pattern feed.tsx already uses for live creators) to get
+//     a displayable name/avatar/username.
+
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CREATORS, SEED_FEED, useAppStore } from "@/lib/core";
-import { Avatar, Icon, Photo, SIZES, Verified, postMediaFor } from "@/lib/ui";
-import { FollowBtn } from "@/components/post-card";
+import { Avatar, Icon } from "@/lib/ui";
+import { FollowBtn, PostCard } from "@/components/post-card";
+import { useAppSelector } from "@/services/hook";
+import type { RootState } from "@/services/store";
+import { useGetData, useInfiniteGetData } from "@/hooks/api/use-api";
+import { useFetchProfile } from "@/hooks/apiHooks";
+import { isActivelySubscribed } from "@/utils/helper";
+import type { CreatorUser } from "@/utils/types";
+import type { RawContent } from "@/lib/adapters/content";
+import { InfiniteLoader } from "@/components/infinite-loader";
+
+interface SubscriptionRecord {
+  creator: CreatorUser;
+  endDate: string;
+}
 
 export default function CollectionsPage() {
-  const S = useAppStore();
   const navigate = useNavigate();
   const [tab, setTab] = useState("Bookmarks");
-  const savedPosts = [...S.myPosts, ...SEED_FEED].filter((p) => S.saved[p.id]);
-  const subCs = CREATORS.filter((c) => S.subs[c.handle]);
-  const folCs = CREATORS.filter((c) => S.follows[c.handle]);
+  const { userObject } = useAppSelector((state: RootState) => state.auth);
+  const { data: myProfile } = useFetchProfile(userObject);
+  const myUsername = (myProfile as { data?: { username?: string } } | undefined)
+    ?.data?.username;
+
+  // ── Bookmarks ───────────────────────────────────────────────────────
+  const {
+    data: bookmarksData,
+    isLoading: bookmarksLoading,
+    fetchNextPage: fetchNextBookmarks,
+    hasNextPage: hasMoreBookmarks,
+    isFetchingNextPage: isFetchingBookmarks,
+  } = useInfiniteGetData({
+    url: `contents/saves?saveType=BOOKMARK&userEmail=${userObject?.email}&page=0&size=20&sort=desc`,
+    queryKey: ["GetUserBookmarks", userObject?.email ?? ""],
+    enabled: !!userObject?.email && tab === "Bookmarks",
+    pageSize: 20,
+  });
+  const savedPosts: RawContent[] = useMemo(
+    () =>
+      (bookmarksData?.pages?.flatMap((page: any) => page?.data?.content ?? []) ?? [])
+        .map((save: any) => save?.content as RawContent | undefined)
+        .filter((post: RawContent | undefined): post is RawContent => !!post?.publicId),
+    [bookmarksData],
+  );
+
+  // ── Subscriptions ───────────────────────────────────────────────────
+  const { data: subsData, isLoading: subsLoading } = useGetData({
+    url: `subscriptions?page=0&size=20&subscriberEmail=${userObject?.email}`,
+    queryKey: ["GetSubscriptionsForViewer"],
+    enabled: !!userObject?.email && tab === "Subscriptions",
+  });
+  const subscriptions: SubscriptionRecord[] =
+    (subsData as { data?: { content?: SubscriptionRecord[] } } | undefined)
+      ?.data?.content ?? [];
+
+  // ── Following ───────────────────────────────────────────────────────
+  const { data: followingData, isLoading: followingLoading } = useGetData({
+    url: `subscriptions/following?username=${encodeURIComponent(myUsername ?? "")}`,
+    queryKey: ["GetFollowing", myUsername],
+    enabled: !!myUsername && tab === "Following",
+  });
+  const followingEmails: string[] = Array.isArray(
+    (followingData as { data?: unknown } | undefined)?.data,
+  )
+    ? ((followingData as { data?: string[] }).data as string[])
+    : [];
+
+  // profile/creators (CREATOR-role only) was the wrong resolution source —
+  // "following" can target any account, not just creators, and both test
+  // accounts here are plain users, so every lookup against it silently
+  // failed and the whole tab rendered empty despite real data coming back.
+  // profile/users has no role filter, so it's the right directory to
+  // cross-reference against. Still, a lookup can fail (pagination cap,
+  // account since deleted, etc.) — those are now shown by raw email rather
+  // than silently dropped, same "don't invent data, don't hide real data
+  // either" call routes/live.tsx already made for an equivalent gap.
+  const { data: allUsersData } = useGetData({
+    url: `profile/users?size=200`,
+    queryKey: ["GetUsersForFollowingList"],
+    enabled: followingEmails.length > 0,
+  });
+  const allUsers: CreatorUser[] =
+    (allUsersData as { data?: { content?: CreatorUser[] } } | undefined)
+      ?.data?.content ?? [];
+  // Keeps the email alongside whatever profile resolved (or didn't) rather
+  // than fabricating a `username` from the email — navigating to
+  // /creator/:handle or calling FollowBtn with an email where a real
+  // username is expected 401s and force-logs-out the viewer (see
+  // services/axios.tsx), the exact hazard studio/live.tsx's and
+  // LiveStreamPage.tsx's identity notes already flag.
+  const followingCreators = useMemo(() => {
+    const byEmail = new Map(allUsers.map((u) => [u.email, u]));
+    return followingEmails.map((email) => ({
+      email,
+      user: byEmail.get(email) ?? null,
+    }));
+  }, [followingEmails, allUsers]);
+
   return (
     <div className="content">
       <h2 className="display t32" style={{ marginBottom: 16 }}>
@@ -47,117 +156,89 @@ export default function CollectionsPage() {
           </div>
         ))}
       </div>
-      {tab === "Bookmarks" &&
-        (savedPosts.length === 0 ? (
-          <div
-            className="card col center gap10"
-            style={{ padding: 52, textAlign: "center" }}
-          >
-            <div className="feature-ic" style={{ background: "var(--fill)" }}>
-              <Icon n="bookmark" c="var(--muted)" />
+
+      {tab === "Bookmarks" && (
+        <div className="col gap16" style={{ maxWidth: 640, margin: "0 auto" }}>
+          {bookmarksLoading && (
+            <div className="card row center" style={{ padding: 48 }}>
+              <span className="muted t13">Loading…</span>
             </div>
-            <div className="b7">Nothing saved yet</div>
-            <div className="muted t13">
-              Tap &ldquo;Save to collection&rdquo; on any post&apos;s ⋯ menu and
-              it lands here.
+          )}
+          {!bookmarksLoading && savedPosts.length === 0 && (
+            <div
+              className="card col center gap10"
+              style={{ padding: 52, textAlign: "center" }}
+            >
+              <div className="feature-ic" style={{ background: "var(--fill)" }}>
+                <Icon n="bookmark" c="var(--muted)" />
+              </div>
+              <div className="b7">Nothing saved yet</div>
+              <div className="muted t13">
+                Tap &ldquo;Save to collection&rdquo; on any post&apos;s ⋯ menu
+                and it lands here.
+              </div>
             </div>
-          </div>
-        ) : (
-          <div className="grid g3 gap16">
-            {savedPosts.map((p) => {
-              /* A saved post keeps the photograph it had in the feed. One still
-               locked stays blurred here too — bookmarking a PPV drop is not a
-               way to see it for free. */
-              const lk = p.type === "locked" && !S.unlocked[p.id];
+          )}
+          {savedPosts.map((post) => (
+            <PostCard key={post.publicId} raw={post} isAlreadyBookmarked />
+          ))}
+          <InfiniteLoader
+            onLoadMore={fetchNextBookmarks}
+            hasMore={hasMoreBookmarks}
+            isLoading={isFetchingBookmarks}
+          />
+        </div>
+      )}
+
+      {tab === "Subscriptions" && (
+        <div className="grid g3 gap16">
+          {subsLoading && (
+            <div
+              className="card row center"
+              style={{ padding: 40, gridColumn: "1/-1" }}
+            >
+              <span className="muted t13">Loading…</span>
+            </div>
+          )}
+          {!subsLoading &&
+            subscriptions.map((sub) => {
+              const isActive = isActivelySubscribed(
+                [sub],
+                sub.creator?.username,
+              ).isActive;
               return (
                 <div
-                  key={p.id}
+                  key={sub.creator?.publicId}
                   className="card"
-                  style={{ padding: 0, overflow: "hidden" }}
+                  style={{ padding: 16, cursor: "pointer" }}
+                  onClick={() => navigate(`/creator/${sub.creator?.username}`)}
                 >
-                  <div
-                    style={{
-                      height: 150,
-                      position: "relative",
-                      overflow: "hidden",
-                    }}
-                  >
-                    <Photo
-                      sizes={SIZES.g3}
-                      src={postMediaFor(p)}
-                      seed={`sv${p.id}`}
-                      blur={lk ? 10 : undefined}
-                      scale={lk ? 1.12 : undefined}
+                  <div className="row gap12">
+                    <Avatar
+                      name={sub.creator?.fullName}
+                      src={sub.creator?.profileImageUrl}
+                      size={46}
                     />
-                    {lk && (
-                      <span
-                        className="chip-coin onart"
-                        style={{
-                          position: "absolute",
-                          top: 8,
-                          left: 8,
-                          padding: "2px 7px",
-                          zIndex: 1,
-                        }}
-                      >
-                        <Icon n="lock" s={11} />
-                        PPV
+                    <div className="col">
+                      <div className="b7 t14 uname">{sub.creator?.fullName}</div>
+                      <div className="muted t12">@{sub.creator?.username}</div>
+                    </div>
+                  </div>
+                  <div className="row between" style={{ marginTop: 14 }}>
+                    <span className={isActive ? "chip-mint" : "tag"}>
+                      {isActive ? "Active" : "Expired"}
+                    </span>
+                    {sub.endDate && (
+                      <span className="muted t12">
+                        {isActive ? "Renews" : "Ended"}{" "}
+                        {new Date(sub.endDate).toLocaleDateString()}
                       </span>
                     )}
-                  </div>
-                  <div style={{ padding: 12 }}>
-                    <div
-                      className="b6 t13"
-                      style={{
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {p.text}
-                    </div>
-                    <div className="row between" style={{ marginTop: 6 }}>
-                      <span className="muted t12">@{p.h}</span>
-                      <button
-                        className="muted"
-                        onClick={() => S.toggleSave(p.id)}
-                      >
-                        <Icon n="x" s={14} />
-                      </button>
-                    </div>
                   </div>
                 </div>
               );
             })}
-          </div>
-        ))}
-      {tab === "Subscriptions" && (
-        <div className="grid g3 gap16">
-          {subCs.map((c) => (
-            <div key={c.id} className="card" style={{ padding: 16 }}>
-              <div className="row gap12">
-                <Avatar
-                  name={c.name}
-                  size={46}
-                  ring={c.live ? "var(--coral)" : undefined}
-                  onClick={
-                    c.live ? () => navigate(`/live/${c.handle}`) : undefined
-                  }
-                />
-                <div className="col">
-                  <div className="row gap6 b7 t14 uname">
-                    {c.name} {c.v && <Verified s={13} />}
-                  </div>
-                  <div className="muted t12">@{c.handle}</div>
-                </div>
-              </div>
-              <div className="row between" style={{ marginTop: 14 }}>
-                <span className="chip-mint">Active</span>
-                <span className="muted t12">Renews Aug 17</span>
-              </div>
-            </div>
-          ))}
-          {subCs.length === 0 && (
+          {!subsLoading && subscriptions.length === 0 && (
             <div
               className="card col center gap8"
               style={{ padding: 40, gridColumn: "1/-1" }}
@@ -170,49 +251,62 @@ export default function CollectionsPage() {
           )}
         </div>
       )}
-      {tab === "Following" &&
-        (folCs.length === 0 ? (
-          <div
-            className="card col center gap10"
-            style={{ padding: 52, textAlign: "center" }}
-          >
-            <div className="feature-ic" style={{ background: "var(--fill)" }}>
-              <Icon n="users" c="var(--muted)" />
-            </div>
-            <div className="b7">You&apos;re not following anyone yet</div>
-            <div className="muted t13">
-              Hit Follow on any creator — free, no subscription needed.
-            </div>
-          </div>
-        ) : (
-          <div className="grid g3 gap16">
-            {folCs.map((c) => (
-              <div
-                key={c.id}
-                className="card row between"
-                style={{ padding: 16 }}
-              >
-                <div className="row gap12">
-                  <Avatar
-                    name={c.name}
-                    size={44}
-                    ring={c.live ? "var(--coral)" : undefined}
-                    onClick={
-                      c.live ? () => navigate(`/live/${c.handle}`) : undefined
-                    }
-                  />
-                  <div className="col">
-                    <div className="row gap6 b7 t14 uname">
-                      {c.name} {c.v && <Verified s={13} />}
-                    </div>
-                    <div className="muted t12">@{c.handle}</div>
-                  </div>
-                </div>
-                <FollowBtn username={c.handle} />
+
+      {tab === "Following" && (
+        <>
+          {!followingLoading && followingCreators.length === 0 ? (
+            <div
+              className="card col center gap10"
+              style={{ padding: 52, textAlign: "center" }}
+            >
+              <div className="feature-ic" style={{ background: "var(--fill)" }}>
+                <Icon n="users" c="var(--muted)" />
               </div>
-            ))}
-          </div>
-        ))}
+              <div className="b7">You&apos;re not following anyone yet</div>
+              <div className="muted t13">
+                Hit Follow on any creator — free, no subscription needed.
+              </div>
+            </div>
+          ) : (
+            <div className="grid g3 gap16">
+              {followingLoading && (
+                <div
+                  className="card row center"
+                  style={{ padding: 40, gridColumn: "1/-1" }}
+                >
+                  <span className="muted t13">Loading…</span>
+                </div>
+              )}
+              {followingCreators.map(({ email, user }) => (
+                <div
+                  key={email}
+                  className="card row between"
+                  style={{ padding: 16 }}
+                >
+                  <div
+                    className="row gap12"
+                    style={{ cursor: user ? "pointer" : "default" }}
+                    onClick={() => user && navigate(`/creator/${user.username}`)}
+                  >
+                    <Avatar
+                      name={user?.fullName ?? email}
+                      src={user?.profileImageUrl}
+                      size={44}
+                    />
+                    <div className="col">
+                      <div className="b7 t14 uname">{user?.fullName ?? email}</div>
+                      <div className="muted t12">
+                        {user ? `@${user.username}` : "Profile unavailable"}
+                      </div>
+                    </div>
+                  </div>
+                  {user && <FollowBtn username={user.username} />}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

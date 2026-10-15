@@ -1,8 +1,16 @@
 import { TX_SEED, useAppStore } from "@/lib/core";
 import { Icon } from "@/lib/ui";
+import { useAppSelector } from "@/services/hook";
+import type { RootState } from "@/services/store";
 
 export default function WalletPage() {
   const S = useAppStore();
+  // S.isCreator is a local-only mock flag (only ever set by the mock
+  // "Become a creator" button, never synced from the real account) — a
+  // genuine creator's role never flips it, so "Withdraw" stayed hidden for
+  // real creators too. userObject.role is the actual signed-in role.
+  const { userObject } = useAppSelector((state: RootState) => state.auth);
+  const isCreator = userObject?.role === "CREATOR";
   const tx = [...S.walletTx, ...TX_SEED];
   return (
     <div className="content">
@@ -12,7 +20,7 @@ export default function WalletPage() {
           <span className="muted">Coins, cards, and your gifting history.</span>
         </div>
         <div className="row gap10">
-          {S.isCreator && (
+          {isCreator && (
             <button className="btn btn-ghost" onClick={() => S.openModal("payout")}><Icon n="dollar" s={16} />Withdraw</button>
           )}
           <button className="btn btn-coin" onClick={() => S.openModal("coins")}><Icon n="plus" s={16} />Buy coins</button>

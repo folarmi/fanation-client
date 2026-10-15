@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAppStore, useT } from "@/lib/core";
 import { LinkRow, SettingsNav, ToggleRow } from "@/components/settings-nav";
 import { useAppSelector } from "@/services/hook";
@@ -56,6 +57,7 @@ const DEFAULT_STATE: PrivacyState = {
 
 export default function SettingsPrivacyPage() {
   const S = useAppStore();
+  const navigate = useNavigate();
   const t = useT();
   const { userObject } = useAppSelector((state: RootState) => state.auth);
   const { data: privacySettings } = useFetchPrivacyAndSafetySettings(userObject);
@@ -200,7 +202,7 @@ export default function SettingsPrivacyPage() {
             <hr className="divider" />
             <LinkRow
               label="Blocked accounts"
-              onClick={() => S.toast("Managing blocked accounts isn't available yet.")}
+              onClick={() => navigate("/settings/blocked")}
             />
             <hr className="divider" />
             <LinkRow

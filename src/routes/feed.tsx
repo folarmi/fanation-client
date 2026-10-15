@@ -431,6 +431,13 @@ export default function FeedPage() {
     // own entry never actually got excluded. email exists and matches on
     // both sides, same identifier every other self-exclusion check in this
     // app already uses.
+    // TEMP DIAGNOSTIC — remove once "logged-in creator still in suggested
+    // list" is root-caused. The email-based fix is in place below, but if
+    // it's still not excluding you, the next suspect is the SAME class of
+    // issue this session has hit twice already (StoryPost.creator missing
+    // email, GET contents/feed's wrapper shape): the type says CreatorUser
+    // has `email`, but that's never been confirmed against a real
+    // profile/creators payload specifically. This settles it.
     return all.filter(
       (creator) =>
         creator.email !== userObject?.email &&
@@ -458,6 +465,37 @@ export default function FeedPage() {
     queryKey: ["GetSubscriptionsForViewer"],
     enabled: !!userObject?.email,
   });
+
+  // Who you follow (free) — confirmed from a real payload to be a flat
+  // array of EMAILS, not profile objects (see useFollowStatus.ts). Combined
+  // with subscriptionsData above into one "people you're connected to" set,
+  // used to scope the stories rail below (follow OR subscribe, same two
+  // connection types the feed doc's own "chosen by you" pile uses).
+  const myUsername = (data as { data?: { username?: string } } | undefined)
+    ?.data?.username;
+  const { data: followingData } = useGetData({
+    url: `subscriptions/following?username=${encodeURIComponent(myUsername ?? "")}`,
+    queryKey: ["GetFollowing", myUsername],
+    enabled: !!myUsername,
+  });
+  const connectedEmails = useMemo(() => {
+    const following = Array.isArray(
+      (followingData as { data?: unknown } | undefined)?.data,
+    )
+      ? ((followingData as { data?: string[] }).data as string[])
+      : [];
+    const subscribedCreators =
+      (
+        subscriptionsData as
+          | { data?: { content?: { creator?: CreatorUser }[] } }
+          | undefined
+      )?.data?.content ?? [];
+    const set = new Set(following.map((e) => e.toLowerCase()));
+    for (const sub of subscribedCreators) {
+      if (sub?.creator?.email) set.add(sub.creator.email.toLowerCase());
+    }
+    return set;
+  }, [followingData, subscriptionsData]);
 
   const creatorByEmail = useMemo(() => {
     const allCreators =
@@ -521,6 +559,11 @@ export default function FeedPage() {
   // email though (same convention lib/adapters/content.ts already relies on
   // for authorEmail), so that's the real identity field here — used both as
   // the group key and to synthesize creator.email for display/React keys.
+  //
+  // Scoped to creators you follow or subscribe to (connectedEmails, above)
+  // — contents/stories itself has no such filter param, so this is done
+  // client-side, same as Instagram: you only see stories from people
+  // you're actually connected to, not every published story platform-wide.
   const { myGroup, otherGroups } = useMemo(() => {
     const content =
       (storiesData as { data?: { content?: StoryPost[] } } | undefined)?.data
@@ -531,11 +574,9 @@ export default function FeedPage() {
       const email = story?.createdBy;
       const username = story?.creator?.username;
       if (!email || !username) continue;
-      if (
-        email !== userObject?.email &&
-        (S.blocked[username] || S.muted[username])
-      )
-        continue;
+      const isMine = email === userObject?.email;
+      if (!isMine && !connectedEmails.has(email.toLowerCase())) continue;
+      if (!isMine && (S.blocked[username] || S.muted[username])) continue;
 
       const existing = byCreator.get(email);
       if (existing) {
@@ -560,7 +601,7 @@ export default function FeedPage() {
     if (userObject?.email) byCreator.delete(userObject.email);
 
     return { myGroup: mine, otherGroups: Array.from(byCreator.values()) };
-  }, [storiesData, userObject?.email, S.blocked, S.muted]);
+  }, [storiesData, userObject?.email, connectedEmails, S.blocked, S.muted]);
 
   const allGroups = myGroup ? [myGroup, ...otherGroups] : otherGroups;
 

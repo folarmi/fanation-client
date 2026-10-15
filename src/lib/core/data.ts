@@ -503,16 +503,6 @@ export const seedCommentsFor = (postId: string) => {
   ];
 };
 
-export const REPORT_REASONS = [
-  "Nudity or sexual content policy",
-  "Harassment or bullying",
-  "Spam or scam",
-  "Copyright / stolen content",
-  "Underage safety concern",
-  "Self-harm or dangerous acts",
-  "Other",
-];
-
 export const DM_THREADS: Array<{
   handle: string;
   name: string;

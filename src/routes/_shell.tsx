@@ -34,7 +34,12 @@ export default function AppLayout() {
   // const authed = useAppStore((s) => s.authed);
   const coins = useAppStore((s) => s.coins);
   const profile = useAppStore((s) => s.profile);
-  const isCreator = useAppStore((s) => s.isCreator);
+  // Was useAppStore((s) => s.isCreator) — a local-only mock flag that only
+  // ever flips true from clicking this exact "Become a creator" button
+  // (see app-store.ts), never synced from the real account. A genuine
+  // creator's actual role never set it, so the prompt kept showing for
+  // creators too. userObject.role is the real signed-in role.
+  const isCreator = userObject?.role === "CREATOR";
   const becomeCreator = useAppStore((s) => s.becomeCreator);
   const openModal = useAppStore((s) => s.openModal);
   const [menu, setMenu] = useState(false);

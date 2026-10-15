@@ -58,7 +58,7 @@ const en: Dict = {
   switch_to_studio: "Switch to Creator Studio", switch_to_browsing: "Switch to Browsing", become_creator: "Become a creator",
   collapse: "Collapse", expand: "Expand", sign_out: "Sign out", log_out: "Log out",
   settings_title: "Settings", settings_account: "Account", settings_notifications: "Notifications",
-  settings_display: "Display", settings_privacy: "Privacy and safety", settings_preferences: "Interests",
+  settings_display: "Display", settings_privacy: "Privacy and safety", settings_preferences: "Interests", settings_blocked: "Blocked accounts",
   save_changes: "Save changes", language: "Language", theme: "Theme",
   theme_light: "Light", theme_dark: "Dark", theme_system: "System", back: "Back",
   language_updated: "Language updated",
