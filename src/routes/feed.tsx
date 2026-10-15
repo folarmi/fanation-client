@@ -135,11 +135,12 @@ function StoryViewer({
     const n = groups[((at % groups.length) + groups.length) % groups.length];
     const nStill = n.stories[0]?.mediaFiles?.[0]?.mediaLink;
     return (
-      <div
+      <button
         onClick={() => {
           setCi(at);
           setSi(0);
         }}
+        aria-label={`View ${n.creator.username}'s story`}
         style={{
           width: 140,
           height: "74vh",
@@ -147,7 +148,6 @@ function StoryViewer({
           borderRadius: 12,
           overflow: "hidden",
           position: "relative",
-          cursor: "pointer",
           opacity: 0.45,
           flex: "none",
           background: "var(--card2)",
@@ -161,7 +161,7 @@ function StoryViewer({
             radius={12}
           />
         )}
-      </div>
+      </button>
     );
   };
 
@@ -295,26 +295,26 @@ function StoryViewer({
                 </button>
               </div>
             </div>
-            <div
+            <button
               onClick={prev}
+              aria-label="Previous segment"
               style={{
                 position: "absolute",
                 left: 0,
                 top: 60,
                 bottom: 60,
                 width: "35%",
-                cursor: "pointer",
               }}
             />
-            <div
+            <button
               onClick={next}
+              aria-label="Next segment"
               style={{
                 position: "absolute",
                 right: 0,
                 top: 60,
                 bottom: 60,
                 width: "35%",
-                cursor: "pointer",
               }}
             />
           </div>
@@ -322,6 +322,7 @@ function StoryViewer({
             <input
               className="input"
               placeholder={`Reply to ${c.creator.name.split(" ")[0]}…`}
+              aria-label={`Reply to ${c.creator.name.split(" ")[0]}`}
               style={{
                 background: "rgba(255,255,255,.06)",
                 borderColor: "rgba(255,255,255,.16)",
@@ -607,6 +608,7 @@ export default function FeedPage() {
 
   return (
     <div className="content">
+      <h1 className="sr-only">Home feed</h1>
       <div className="split">
         <div className="grow col gap16 feedcol">
           <div
@@ -620,6 +622,7 @@ export default function FeedPage() {
                 onClick={() =>
                   myGroup ? setStory(0) : S.openModal("storyCompose")
                 }
+                aria-label={myGroup ? "View your story" : "Add to your story"}
               >
                 <div
                   style={{
@@ -670,11 +673,12 @@ export default function FeedPage() {
                 <span className="t12 muted">Your story</span>
               </div>
               {otherGroups.map((g, i) => (
-                <div
+                <button
                   key={g.creator.email}
                   className="col center gap6"
-                  style={{ width: 66, cursor: "pointer" }}
+                  style={{ width: 66 }}
                   onClick={() => setStory(i + (myGroup ? 1 : 0))}
+                  aria-label={`${g.creator.name}'s story`}
                 >
                   <div
                     style={{
@@ -699,6 +703,7 @@ export default function FeedPage() {
                   </div>
                   <span
                     className="t12 muted"
+                    aria-hidden
                     style={{
                       overflow: "hidden",
                       textOverflow: "ellipsis",
@@ -708,7 +713,7 @@ export default function FeedPage() {
                   >
                     {g.creator.name.split(" ")[0]}
                   </span>
-                </div>
+                </button>
               ))}
             </div>
             {/* Scroll affordance, not a control — the row itself is what scrolls.
@@ -764,13 +769,13 @@ export default function FeedPage() {
                     name="You"
                     size={40}
                   />
-                  <input
+                  <button
                     className="input"
-                    placeholder="Share something with your fans…"
-                    readOnly
-                    style={{ cursor: "pointer" }}
+                    style={{ textAlign: "left", color: "var(--gray-11)" }}
                     onClick={() => setComposer("post")}
-                  />
+                  >
+                    Share something with your fans…
+                  </button>
                 </div>
                 <div className="row between" style={{ marginTop: 12 }}>
                   <div className="row gap16 muted">
@@ -793,10 +798,18 @@ export default function FeedPage() {
                         e.target.value = ""; // allow picking the same file again later
                       }}
                     />
-                    {["camera", "play", "gift", "cal"].map((i) => (
-                      <span
+                    {(
+                      [
+                        ["camera", "Add photo"],
+                        ["play", "Add video"],
+                        ["gift", "Add gift"],
+                        ["cal", "Schedule"],
+                      ] as const
+                    ).map(([i, label]) => (
+                      <button
                         key={i}
-                        style={{ cursor: "pointer" }}
+                        className="muted"
+                        aria-label={label}
                         // camera/video open the OS file picker directly — the
                         // composer only opens once something's actually chosen.
                         // cal opens the (empty) composer with scheduling on. gift
@@ -810,14 +823,15 @@ export default function FeedPage() {
                         }}
                       >
                         <Icon n={i} s={19} solid />
-                      </span>
+                      </button>
                     ))}
-                    <span
-                      style={{ cursor: "pointer" }}
+                    <button
+                      className="muted"
+                      aria-label="Add poll"
                       onClick={() => setComposer("poll")}
                     >
                       <PollGlyph s={19} />
-                    </span>
+                    </button>
                   </div>
                   <div className="row gap10">
                     <button

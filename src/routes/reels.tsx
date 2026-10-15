@@ -174,12 +174,14 @@ export default function ReelsPage() {
     on: () => void,
     extra?: { c?: string; fill?: string },
   ) => (
-    <div className="reelact" onClick={on}>
+    <button className="reelact" onClick={on} aria-label={label}>
       <div className="reelic">
         <Icon n={n} s={20} {...(extra || {})} />
       </div>
-      <span className="reelnum">{label}</span>
-    </div>
+      <span className="reelnum" aria-hidden>
+        {label}
+      </span>
+    </button>
   );
 
   if (reelsLoading && reels.length === 0) {
@@ -254,7 +256,7 @@ export default function ReelsPage() {
             pause handler, so none of this needs stopPropagation. */}
         <div className="reelmeta">
           <div className="row gap8" style={{ marginBottom: 9 }}>
-            <Link to={`/creator/${post.handle}`}>
+            <Link to={`/creator/${post.handle}`} aria-label={post.who}>
               <Avatar name={post.who} src={post.avatar} size={38} />
             </Link>
             <Link
@@ -271,9 +273,10 @@ export default function ReelsPage() {
         </div>
 
         <div className="reelacts">
-          <div
+          <button
             className="reelact"
             onClick={() => (isLiked ? removeReaction() : react("LIKE"))}
+            aria-label={`${isLiked ? "Unlike" : "Like"}, ${kfmt(post.counts.reactions)} likes`}
           >
             <div className="reelic">
               <Icon
@@ -284,8 +287,10 @@ export default function ReelsPage() {
                   : {})}
               />
             </div>
-            <span className="reelnum">{kfmt(post.counts.reactions)}</span>
-          </div>
+            <span className="reelnum" aria-hidden>
+              {kfmt(post.counts.reactions)}
+            </span>
+          </button>
           {act(
             "comment",
             kfmt(post.counts.comments),

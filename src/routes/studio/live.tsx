@@ -1180,6 +1180,7 @@ export default function GoLivePage() {
                 <input
                   className="input"
                   placeholder="Reply to chat…"
+                  aria-label="Reply to chat"
                   value={msg}
                   onChange={(e) => setMsg(e.target.value)}
                   onKeyDown={(e) => {

@@ -833,14 +833,50 @@ import { StoryComposer } from "@/components/story-composer";
 import { useCustomMutation } from "@/hooks/api/use-api";
 import type { FeedPost } from "@/lib/adapters/content";
 
+const MODAL_LABELS: Record<string, string> = {
+  subscribe: "Subscribe",
+  coins: "Buy coins",
+  gift: "Send a gift",
+  ppv: "Unlock content",
+  tip: "Send a tip",
+  report: "Report post",
+  compose: "Create post",
+  storyCompose: "Add to your story",
+  payout: "Withdraw earnings",
+  paidmsg: "Unlock message",
+  logout: "Log out",
+  chatinfo: "Chat info",
+};
+
+const FOCUSABLE = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
 /** Global modal host — open from anywhere via store.openModal(type, data). */
 export function ModalHost() {
   const modal = useAppStore((s) => s.modal);
   const close = useAppStore((s) => s.closeModal);
-
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const prevFocus = useRef<Element | null>(null);
   /* Read through a ref so the listener is registered once and never churns. */
   const open = useRef(false);
   open.current = !!modal;
+
+  /* Save the element that had focus before opening, then move focus into the
+     dialog. Restore it when the modal closes so the user lands back where
+     they were — the trigger button, for example. */
+  useEffect(() => {
+    if (modal) {
+      prevFocus.current = document.activeElement;
+      const raf = requestAnimationFrame(() => {
+        const first = dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE);
+        first?.focus();
+      });
+      return () => cancelAnimationFrame(raf);
+    } else {
+      if (prevFocus.current instanceof HTMLElement) prevFocus.current.focus();
+      prevFocus.current = null;
+    }
+  }, [modal]);
+
   useEffect(() => {
     /* Escape must not touch the store when no modal is open.
      *
@@ -862,6 +898,7 @@ export function ModalHost() {
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [close]);
+
   if (!modal) return null;
   const M: Record<string, React.ReactNode> = {
     subscribe: <SubscribeModal c={modal.d as Creator} />,
@@ -879,9 +916,33 @@ export function ModalHost() {
   };
   const body = M[modal.t];
   if (!body) return null;
+
+  const trapFocus = (e: React.KeyboardEvent) => {
+    if (e.key !== "Tab") return;
+    const el = dialogRef.current;
+    if (!el) return;
+    const focusable = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE));
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey) {
+      if (document.activeElement === first) { last.focus(); e.preventDefault(); }
+    } else {
+      if (document.activeElement === last) { first.focus(); e.preventDefault(); }
+    }
+  };
+
   return (
     <div className="overlay" onClick={close}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={MODAL_LABELS[modal.t] ?? "Dialog"}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={trapFocus}
+      >
         {body}
       </div>
     </div>
@@ -911,32 +972,14 @@ function SubscribeModal({ c = CREATORS[0] }: { c?: Creator }) {
         Choose your plan
       </div>
       {plans.map((b, i) => (
-        <div
-          key={i}
-          onClick={() => setSel(i)}
-          className="row between hair"
-          style={{
-            padding: "13px 15px",
-            borderRadius: 12,
-            marginBottom: 9,
-            cursor: "pointer",
-            borderColor: sel === i ? "var(--blue-ink)" : "var(--line)",
-            background: sel === i ? "rgba(37,153,246,.07)" : "",
-          }}
-        >
+        <label key={i} className="row between hair"
+          style={{ padding: "13px 15px", borderRadius: 12, marginBottom: 9, cursor: "pointer", borderColor: sel === i ? "var(--blue-ink)" : "var(--line)", background: sel === i ? "rgba(37,153,246,.07)" : "" }}>
           <div className="row gap10">
-            <input
-              type="radio"
-              checked={sel === i}
-              onChange={() => setSel(i)}
-            />
+            <input type="radio" name="subscribe-plan" id={`plan-${i}`} checked={sel === i} onChange={() => setSel(i)} />
             <span className="b6">{b[0]}</span>
           </div>
-          <div className="row gap8">
-            <span className="blue b7">{b[1]}</span>
-            {b[2] && <span className="chip-mint">{b[2]}</span>}
-          </div>
-        </div>
+          <div className="row gap8"><span className="blue b7">{b[1]}</span>{b[2] && <span className="chip-mint">{b[2]}</span>}</div>
+        </label>
       ))}
       <button
         className="btn btn-blue btn-block"
@@ -979,23 +1022,11 @@ function CoinsModal() {
       </div>
       <div className="grid g2 gap10" style={{ marginBottom: 16 }}>
         {PACKS.map((p, i) => (
-          <div
-            key={i}
-            onClick={() => setSel(i)}
-            className="card col center gap4"
-            style={{
-              padding: 16,
-              cursor: "pointer",
-              borderColor: sel === i ? "var(--amber)" : "var(--line)",
-              background: sel === i ? "rgba(252,164,75,.06)" : "",
-            }}
-          >
-            <span className="chip-coin">
-              <Icon n="coin" s={14} />
-              {p[0].toLocaleString()}
-            </span>
+          <button key={i} onClick={() => setSel(i)} aria-pressed={sel === i} className="card col center gap4"
+            style={{ padding: 16, borderColor: sel === i ? "var(--amber)" : "var(--line)", background: sel === i ? "rgba(252,164,75,.06)" : "" }}>
+            <span className="chip-coin"><Icon n="coin" s={14} />{p[0].toLocaleString()}</span>
             <span className="b7 t18">{p[1]}</span>
-          </div>
+          </button>
         ))}
       </div>
       <button
@@ -1038,21 +1069,11 @@ function GiftModal({ c = CREATORS[0] }: { c?: Creator }) {
       </div>
       <div className="grid g4 gap10" style={{ marginBottom: 14 }}>
         {GIFTS.map((g, i) => (
-          <div
-            key={i}
-            onClick={() => setSel(i)}
-            className="card col center gap4"
-            style={{
-              padding: "14px 4px",
-              cursor: "pointer",
-              borderColor: sel === i ? "var(--amber)" : "var(--line)",
-            }}
-          >
-            <span style={{ fontSize: 22 }}>{g[0]}</span>
-            <span className="chip-coin" style={{ padding: "2px 7px" }}>
-              {g[1]}
-            </span>
-          </div>
+          <button key={i} onClick={() => setSel(i)} aria-pressed={sel === i} className="card col center gap4"
+            style={{ padding: "14px 4px", borderColor: sel === i ? "var(--amber)" : "var(--line)" }}>
+            <span style={{ fontSize: 22 }} aria-hidden>{g[0]}</span>
+            <span className="chip-coin" style={{ padding: "2px 7px" }}>{g[1]}</span>
+          </button>
         ))}
       </div>
       <div className="row between muted t13" style={{ marginBottom: 12 }}>
@@ -1140,18 +1161,10 @@ function TipModal({ c = CREATORS[0] }: { c?: Creator }) {
       </div>
       <div className="grid g3 gap10" style={{ marginBottom: 14 }}>
         {TIPS.map((v, i) => (
-          <div
-            key={i}
-            onClick={() => setSel(i)}
-            className="card row center"
-            style={{
-              padding: "14px 4px",
-              cursor: "pointer",
-              borderColor: sel === i ? "var(--mint)" : "var(--line)",
-            }}
-          >
+          <button key={i} onClick={() => setSel(i)} aria-pressed={sel === i} className="card row center"
+            style={{ padding: "14px 4px", borderColor: sel === i ? "var(--mint)" : "var(--line)" }}>
             <span className="b7 t18 mint">${v}</span>
-          </div>
+          </button>
         ))}
       </div>
       <button
@@ -1206,7 +1219,7 @@ function ReportModal({ p }: { p: FeedPost }) {
     <>
       <div className="row between" style={{ marginBottom: 6 }}>
         <div className="b7 t20">Report this post</div>
-        <button className="muted" onClick={closeModal}>
+        <button className="muted" onClick={closeModal} aria-label="Close">
           <Icon n="x" s={18} />
         </button>
       </div>
@@ -1286,7 +1299,7 @@ function ComposeModal() {
     <>
       <div className="row between" style={{ marginBottom: 14 }}>
         <div className="b7 t20">Create post</div>
-        <button className="muted" onClick={closeModal}>
+        <button className="muted" onClick={closeModal} aria-label="Close">
           <Icon n="x" s={18} />
         </button>
       </div>
@@ -1320,12 +1333,7 @@ function ComposeModal() {
           }}
         >
           <Icon n="coin" s={16} c="var(--amber-ink)" />
-          <input
-            className="input"
-            style={{ border: "none", background: "none" }}
-            value={price}
-            onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ""))}
-          />
+          <input className="input" aria-label="Price in coins" style={{ border: "none", background: "none" }} value={price} onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ""))} />
           <span className="muted t13">coins to unlock</span>
         </div>
       )}
@@ -1352,13 +1360,17 @@ function StoryComposeModal() {
 
 function PayoutModal() {
   const { payoutError, requestPayout, closeModal, toast } = useAppStore();
-  const [amt] = useState("4280");
+  const [amt, setAmt] = useState("4280");
   const n = parseInt(amt || "0", 10);
   const err = payoutError(n);
   return (
     <>
-      <div className="b7 t20" style={{ marginBottom: 4 }}>
-        Withdraw earnings
+      <div className="b7 t20" style={{ marginBottom: 4 }}>Withdraw earnings</div>
+      <div className="muted t13" style={{ marginBottom: 16 }}>Available: $4,280.00 · arrives in 1–3 business days.</div>
+      <label className="label" htmlFor="payout-amount">Amount</label>
+      <div className="row hair" style={{ padding: "0 14px", borderRadius: 14, marginBottom: 6, gap: 6, borderColor: err ? "rgba(243,106,70,.5)" : "var(--line)" }}>
+        <span className="muted t18" aria-hidden="true">$</span>
+        <input id="payout-amount" className="input" aria-label="Withdrawal amount in dollars" style={{ border: "none", background: "none" }} value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^0-9]/g, ""))} />
       </div>
       {err && (
         <div className="coral t12" style={{ marginBottom: 10 }}>

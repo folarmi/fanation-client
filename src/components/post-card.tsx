@@ -578,10 +578,15 @@ function MediaTile({
 }) {
   const isVideo = file.isVideo;
   return (
-    <div
+    <button
+      type="button"
       onClick={onOpen}
+      aria-label={isVideo ? "Play video" : "View photo"}
       style={{
         height,
+        width: "100%",
+        display: "block",
+        padding: 0,
         borderRadius: 14,
         position: "relative",
         overflow: "hidden",
@@ -611,7 +616,7 @@ function MediaTile({
           {file.duration}
         </div>
       )}
-    </div>
+    </button>
   );
 }
 
