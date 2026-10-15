@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import api from "@/services/axios";
 import { SEED_FEED, TX_SEED } from "./data";
 import { readStoredTheme, writeStoredTheme } from "./theme-storage";
 import { readStoredLanguage, writeStoredLanguage } from "./language-storage";
@@ -103,6 +104,10 @@ export interface AppState {
   mute(handle: string): void;
   block(handle: string): void;
   unblock(handle: string): void;
+  /** Sets `blocked` from the server's real list (GET /profile/block) without
+   *  calling block/unblock's own API side effects — for syncing on load, not
+   *  for the user action itself. */
+  hydrateBlocked(handles: string[]): void;
   report(id: string, reason: string): void;
   addComment(id: string, text: string): void;
   addPost(p: {
@@ -387,20 +392,44 @@ export const useAppStore = create<AppState>()((set, get) => ({
     );
   },
 
-  // POST /users/:handle/block
+  // POST /profile/block/{username} — `handle` here is already the username
+  // (same convention every S.blocked[creator.username] check elsewhere in
+  // the app already relies on). Optimistic, rolled back on failure; the
+  // "Undo" action goes through the real unblock() below rather than a bare
+  // local unset, so an undo after a successful block is also a real
+  // unblock call, not just a client-side illusion of one.
   block: (handle) => {
     set((s) => ({ blocked: { ...s.blocked, [handle]: true } }));
     get().toast(
       `Blocked @${handle} — they can't see your profile or message you`,
       "err",
       "Undo",
-      () => set((s) => ({ blocked: drop(s.blocked, handle) })),
+      () => get().unblock(handle),
     );
+    api.post(`profile/block/${handle}`).catch(() => {
+      set((s) => ({ blocked: drop(s.blocked, handle) }));
+      get().toast(`Couldn't block @${handle} — try again`, "err");
+    });
   },
 
+  // DELETE /profile/block/{username}
   unblock: (handle) => {
+    const wasBlocked = get().blocked[handle];
     set((s) => ({ blocked: drop(s.blocked, handle) }));
     get().toast(`@${handle} unblocked`, "ok");
+    api.delete(`profile/block/${handle}`).catch(() => {
+      if (wasBlocked) set((s) => ({ blocked: { ...s.blocked, [handle]: true } }));
+      get().toast(`Couldn't unblock @${handle} — try again`, "err");
+    });
+  },
+
+  hydrateBlocked: (handles) => {
+    // Merged, not replaced — a block made locally in this session (while
+    // the GET that feeds this was still in flight) must not be wiped by a
+    // stale server snapshot that predates it.
+    set((s) => ({
+      blocked: { ...Object.fromEntries(handles.map((h) => [h, true])), ...s.blocked },
+    }));
   },
 
   // POST /reports

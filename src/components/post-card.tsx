@@ -506,6 +506,7 @@ import {
   usePollVote,
 } from "@/hooks/useContentInteractions";
 import { useSubscriptionStatus } from "@/hooks/useSubscriptionStatus";
+import { useFollowStatus } from "@/hooks/useFollowStatus";
 
 import type { ReactionType } from "@/utils/types";
 import { MediaLightbox } from "./media-light-box";
@@ -521,46 +522,43 @@ const LOCKED_H = 320;
 
 export function FollowBtn({ username }: { username: string }) {
   const queryClient = useQueryClient();
-  // Shared with the "Subscribed" tag on posts so the two can never disagree.
-  const {
-    currentSub,
-    isSubscribed,
-    isLoading: subsLoading,
-  } = useSubscriptionStatus(username);
+  // Real-ified against the newly-added follow endpoints — previously this
+  // called subscriptions/subscribe+unsubscribe (the PAID tier flow) as a
+  // stand-in, since no free "follow" endpoint existed yet. That's a
+  // different relationship from the "Subscribed" tag on posts, which still
+  // uses useSubscriptionStatus independently and is untouched by this.
+  const { isFollowing, isLoading: followLoading } = useFollowStatus(username);
 
   const invalidate = () =>
     queryClient.invalidateQueries({
-      queryKey: ["GetSubscriptionsForViewer"],
+      queryKey: ["GetFollowing"],
       exact: false,
     });
 
-  const subscribeMutation = useCustomMutation({
-    endpoint: `subscriptions/subscribe/${username}`,
+  const followMutation = useCustomMutation({
+    endpoint: `subscriptions/follow/${username}`,
     successMessage: () => "Followed",
     onSuccessCallback: invalidate,
   });
-  const unsubscribeMutation = useCustomMutation({
+  const unfollowMutation = useCustomMutation({
     method: "delete",
-    endpoint: `subscriptions/unsubscribe/${currentSub?.subscription?.publicId}`,
+    endpoint: `subscriptions/unfollow/${username}`,
     successMessage: () => "Unfollowed",
     onSuccessCallback: invalidate,
   });
 
-  const isPending =
-    subscribeMutation.isPending || unsubscribeMutation.isPending;
+  const isPending = followMutation.isPending || unfollowMutation.isPending;
 
   return (
     <button
-      className={"btn btn-sm " + (isSubscribed ? "btn-ghost" : "btn-blue")}
+      className={"btn btn-sm " + (isFollowing ? "btn-ghost" : "btn-blue")}
       onClick={(e) => {
         e.stopPropagation();
-        isSubscribed
-          ? unsubscribeMutation.mutate({})
-          : subscribeMutation.mutate({});
+        isFollowing ? unfollowMutation.mutate({}) : followMutation.mutate({});
       }}
-      disabled={isPending || subsLoading}
+      disabled={isPending || followLoading}
     >
-      {isSubscribed ? "Following" : "Follow"}
+      {isFollowing ? "Following" : "Follow"}
     </button>
   );
 }

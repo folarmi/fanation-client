@@ -67,6 +67,34 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
 }) => {
   const { userObject } = useAppSelector((state: RootState) => state.auth);
   const toast = useAppStore((s) => s.toast);
+  const hydrateBlocked = useAppStore((s) => s.hydrateBlocked);
+
+  // S.blocked is in-memory-only (no persist middleware) — without this, a
+  // real block made via the backend would silently stop being enforced on
+  // the very next page refresh, since the local store resets to {} every
+  // load. Synced once per session here since this provider already mounts
+  // once at the app root with userObject available.
+  const { data: blockedData } = useGetData({
+    url: "profile/block",
+    queryKey: ["GetBlockedUsers"],
+    enabled: !!userObject?.email,
+  });
+
+  useEffect(() => {
+    const payload = (blockedData as { data?: unknown } | undefined)?.data;
+    const list: Array<Record<string, unknown>> = Array.isArray(payload)
+      ? (payload as Array<Record<string, unknown>>)
+      : ((payload as { content?: Array<Record<string, unknown>> } | undefined)
+          ?.content ?? []);
+
+    const handles = list
+      .map((entry) =>
+        typeof entry === "string" ? entry : (entry?.username as string | undefined),
+      )
+      .filter((h): h is string => !!h);
+
+    if (handles.length) hydrateBlocked(handles);
+  }, [blockedData, hydrateBlocked]);
 
   // Token used to be read once via `localStorage.getItem("token")` at
   // render time. If this provider mounted before login finished, `token`
