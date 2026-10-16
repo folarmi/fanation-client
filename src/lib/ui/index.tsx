@@ -351,12 +351,18 @@ export function Avatar({
   ring,
   src,
   onClick,
+  initialsOnly,
 }: {
   name?: string;
   size?: number;
   ring?: string;
   src?: string;
   onClick?: (e: React.MouseEvent) => void;
+  /** Skip the avatarFor() stock-photo fallback when there's no real `src`
+   *  — shows initials instead. For screens backed by real profiles, where
+   *  a missing photo means the person genuinely has none, not that this is
+   *  mock data standing in for a photo that doesn't exist yet. */
+  initialsOnly?: boolean;
 }) {
   const h = fhash(name);
   const init = (
@@ -366,7 +372,7 @@ export function Avatar({
       .slice(0, 2)
       .join("") || "?"
   ).toUpperCase();
-  const url = src ?? avatarFor(name);
+  const url = initialsOnly ? src || undefined : src ?? avatarFor(name);
   const [broken, setBroken] = useState(false);
   return (
     <div

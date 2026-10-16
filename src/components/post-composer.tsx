@@ -391,6 +391,7 @@ import { useUploadFiles } from "@/hooks/useUploadFiles"; // port from the old pr
 import { getMediaType } from "@/utils/helper";
 import { useAppSelector } from "@/services/hook";
 import type { RootState } from "@/services/store";
+import { useFetchProfile } from "@/hooks/apiHooks";
 import { useNotify } from "@/hooks/useNotify";
 import { useFileQueue } from "@/hooks/useFileQueue";
 import { useInvalidateContent } from "@/hooks/useContentInteractions";
@@ -432,6 +433,9 @@ export function PostComposer({
   const notify = useNotify();
   const invalidate = useInvalidateContent();
   const { userObject } = useAppSelector((s: RootState) => s.auth);
+  const { data: myProfile } = useFetchProfile(userObject);
+  const myProfileImageUrl = (myProfile as { data?: { profileImageUrl?: string } } | undefined)
+    ?.data?.profileImageUrl;
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [mode, setMode] = useState<"post" | "poll">(initialMode);
@@ -592,7 +596,7 @@ export function PostComposer({
       }}
     >
       <div className="row gap12" style={{ alignItems: "flex-start" }}>
-        <Avatar name="You" size={40} />
+        <Avatar name="You" src={myProfileImageUrl} size={40} />
         <div className="grow" style={{ position: "relative" }}>
           <textarea
             ref={textareaRef}

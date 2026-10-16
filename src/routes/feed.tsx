@@ -416,36 +416,41 @@ export default function FeedPage() {
     [rawFeed, S.blocked, S.muted, S.hidden],
   );
 
-  const { data: getAllCreators, isLoading: getAllCreatorsIsLoading } =
-    useGetData({
-      url: `profile/creators`,
-      queryKey: ["GetCreators"],
-    });
+  const {
+    data: getAllCreators,
+    isLoading: getAllCreatorsIsLoading,
+    fetchNextPage: fetchNextCreators,
+    hasNextPage: hasMoreCreators,
+    isFetchingNextPage: isFetchingCreators,
+  } = useInfiniteGetData({
+    url: `profile/creators/suggested`,
+    queryKey: ["GetCreators"],
+    pageSize: 20,
+  });
+
+  const myUsername = (data as { data?: { username?: string } } | undefined)
+    ?.data?.username;
 
   const suggested = useMemo(() => {
+    // profile/creators/suggested wraps each entry as {profile, reason,
+    // score} rather than returning CreatorUser directly, and — unlike the
+    // old flat profile/creators directory — its payload carries no `email`
+    // field at all, so the email-based self-exclusion this used to do can't
+    // work here anymore. username is still present, so that's the
+    // identifier used instead.
     const all =
-      (getAllCreators as { data?: { content?: CreatorUser[] } } | undefined)
-        ?.data?.content || [];
-    // Was comparing creator.publicId against userObject?.usid — two
-    // different id schemes that were never confirmed to match (CreatorUser
-    // has no usid field, UserObject has no publicId field), so the viewer's
-    // own entry never actually got excluded. email exists and matches on
-    // both sides, same identifier every other self-exclusion check in this
-    // app already uses.
-    // TEMP DIAGNOSTIC — remove once "logged-in creator still in suggested
-    // list" is root-caused. The email-based fix is in place below, but if
-    // it's still not excluding you, the next suspect is the SAME class of
-    // issue this session has hit twice already (StoryPost.creator missing
-    // email, GET contents/feed's wrapper shape): the type says CreatorUser
-    // has `email`, but that's never been confirmed against a real
-    // profile/creators payload specifically. This settles it.
-    return all.filter(
-      (creator) =>
-        creator.email !== userObject?.email &&
-        !S.blocked[creator.username] &&
-        !S.muted[creator.username],
-    );
-  }, [getAllCreators, userObject?.email, S.blocked, S.muted]);
+      getAllCreators?.pages?.flatMap(
+        (page: any) => page?.data?.content ?? [],
+      ) ?? [];
+    return all
+      .map((item: { profile: CreatorUser }) => item.profile)
+      .filter(
+        (creator: CreatorUser) =>
+          creator.username !== myUsername &&
+          !S.blocked[creator.username] &&
+          !S.muted[creator.username],
+      );
+  }, [getAllCreators, myUsername, S.blocked, S.muted]);
 
   // Real-ified from the mock CREATORS.filter((c) => c.live) list. The live
   // layer (useWebSocket().liveCreators) only carries {creatorId, sessionId,
@@ -472,8 +477,6 @@ export default function FeedPage() {
   // with subscriptionsData above into one "people you're connected to" set,
   // used to scope the stories rail below (follow OR subscribe, same two
   // connection types the feed doc's own "chosen by you" pile uses).
-  const myUsername = (data as { data?: { username?: string } } | undefined)
-    ?.data?.username;
   const { data: followingData } = useGetData({
     url: `subscriptions/following?username=${encodeURIComponent(myUsername ?? "")}`,
     queryKey: ["GetFollowing", myUsername],
@@ -975,6 +978,11 @@ export default function FeedPage() {
                     <FollowBtn username={creator.username} />
                   </div>
                 ))}
+                <InfiniteLoader
+                  onLoadMore={fetchNextCreators}
+                  hasMore={hasMoreCreators}
+                  isLoading={isFetchingCreators}
+                />
               </div>
             )}
           </div>

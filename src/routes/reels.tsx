@@ -5,6 +5,7 @@ import { Avatar, Icon, Loop, Scrim, Verified } from "@/lib/ui";
 import { FollowBtn, creatorForModal } from "@/components/post-card";
 import { useAppSelector } from "@/services/hook";
 import type { RootState } from "@/services/store";
+import { useFetchProfile } from "@/hooks/apiHooks";
 import { useInfiniteGetData } from "@/hooks/api/use-api";
 import { useContentInteractions } from "@/hooks/useContentInteractions";
 import { mapContentToFeedPost, type RawContent } from "@/lib/adapters/content";
@@ -49,6 +50,9 @@ const kfmt = (n: number) =>
 export default function ReelsPage() {
   const S = useAppStore();
   const { userObject } = useAppSelector((state: RootState) => state.auth);
+  const { data: myProfile } = useFetchProfile(userObject);
+  const myProfileImageUrl = (myProfile as { data?: { profileImageUrl?: string } } | undefined)
+    ?.data?.profileImageUrl;
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   const [showComments, setShowComments] = useState(false);
@@ -357,7 +361,7 @@ export default function ReelsPage() {
               ))}
             </div>
             <div className="reelcomments-input">
-              <Avatar name="You" size={30} />
+              <Avatar name="You" src={myProfileImageUrl} size={30} />
               <input
                 className="input"
                 placeholder="Add a comment…"
