@@ -218,6 +218,7 @@ export default function CollectionsPage() {
                       name={sub.creator?.fullName}
                       src={sub.creator?.profileImageUrl}
                       size={46}
+                      initialsOnly
                     />
                     <div className="col">
                       <div className="b7 t14 uname">{sub.creator?.fullName}</div>
@@ -292,6 +293,7 @@ export default function CollectionsPage() {
                       name={user?.fullName ?? email}
                       src={user?.profileImageUrl}
                       size={44}
+                      initialsOnly
                     />
                     <div className="col">
                       <div className="b7 t14 uname">{user?.fullName ?? email}</div>

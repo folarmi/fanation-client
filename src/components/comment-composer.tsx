@@ -115,7 +115,7 @@ export function CommentComposer({
   return (
     <div className="col gap8" style={{ marginTop: 8 }}>
       <div className="row gap10" style={{ alignItems: "flex-start" }}>
-        <Avatar src={data?.data?.profileImageUrl} name="You" size={32} />
+        <Avatar src={data?.data?.profileImageUrl} name="You" size={32} initialsOnly />
         <div className="grow" style={{ position: "relative" }}>
           <textarea
             ref={textareaRef}

@@ -190,6 +190,7 @@ function CommentItem({
           name={comment.who}
           src={comment.avatar}
           size={depth ? 28 : 34}
+          initialsOnly
         />
         <div className="col grow" style={{ minWidth: 0 }}>
           <span className="t13">

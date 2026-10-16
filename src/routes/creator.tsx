@@ -117,6 +117,7 @@ export default function CreatorProfilePage() {
             size={104}
             ring={c.live ? "var(--coral)" : undefined}
             onClick={c.live ? () => navigate(`/live/${c.handle}`) : undefined}
+            initialsOnly
           />
           <p>fdnjfdn</p>
         </div>

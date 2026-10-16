@@ -144,7 +144,7 @@ export function SearchResults() {
                     navigate(`/creator/${c.username}`);
                   }}
                 >
-                  <Avatar name={c.fullName} src={c.profileImageUrl} size={32} />
+                  <Avatar name={c.fullName} src={c.profileImageUrl} size={32} initialsOnly />
                   <div className="col" style={{ minWidth: 0 }}>
                     <div
                       className="t13 b6"
@@ -174,7 +174,7 @@ export function SearchResults() {
                     navigate(`/feed/${p.publicId}`);
                   }}
                 >
-                  <Avatar name={p.creator?.name} src={p.creator?.profilePic} size={32} />
+                  <Avatar name={p.creator?.name} src={p.creator?.profilePic} size={32} initialsOnly />
                   <div className="col" style={{ minWidth: 0 }}>
                     <div
                       className="t13 b6"

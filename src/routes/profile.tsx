@@ -264,6 +264,7 @@ export default function ProfilePage() {
             name={myProfileData?.fullName}
             size={104}
             src={myProfileData?.profileImageUrl}
+            initialsOnly
           />
         </div>
 

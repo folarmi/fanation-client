@@ -596,7 +596,7 @@ export function PostComposer({
       }}
     >
       <div className="row gap12" style={{ alignItems: "flex-start" }}>
-        <Avatar name="You" src={myProfileImageUrl} size={40} />
+        <Avatar name="You" src={myProfileImageUrl} size={40} initialsOnly />
         <div className="grow" style={{ position: "relative" }}>
           <textarea
             ref={textareaRef}

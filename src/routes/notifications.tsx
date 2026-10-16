@@ -50,7 +50,7 @@ function NotificationRow({
       >
         {label ? (
           <div style={{ position: "relative", flexShrink: 0 }}>
-            <Avatar name={label} src={n.actorAvatarUrl ?? undefined} size={42} />
+            <Avatar name={label} src={n.actorAvatarUrl ?? undefined} size={42} initialsOnly />
             <span
               className="feature-ic"
               style={{

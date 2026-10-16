@@ -261,7 +261,7 @@ export default function ReelsPage() {
         <div className="reelmeta">
           <div className="row gap8" style={{ marginBottom: 9 }}>
             <Link to={`/creator/${post.handle}`} aria-label={post.who}>
-              <Avatar name={post.who} src={post.avatar} size={38} />
+              <Avatar name={post.who} src={post.avatar} size={38} initialsOnly />
             </Link>
             <Link
               to={`/creator/${post.handle}`}
@@ -349,7 +349,7 @@ export default function ReelsPage() {
                   className="row gap10"
                   style={{ padding: "8px 0", alignItems: "flex-start" }}
                 >
-                  <Avatar name={c.who} src={c.avatar} size={32} />
+                  <Avatar name={c.who} src={c.avatar} size={32} initialsOnly />
                   <div className="col">
                     <span className="t13">
                       <b className="uname">{c.who}</b>{" "}
@@ -361,7 +361,7 @@ export default function ReelsPage() {
               ))}
             </div>
             <div className="reelcomments-input">
-              <Avatar name="You" src={myProfileImageUrl} size={30} />
+              <Avatar name="You" src={myProfileImageUrl} size={30} initialsOnly />
               <input
                 className="input"
                 placeholder="Add a comment…"

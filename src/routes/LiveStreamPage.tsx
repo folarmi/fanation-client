@@ -385,7 +385,12 @@ export default function LiveStreamPage() {
           className="card col center gap10"
           style={{ padding: 48, textAlign: "center" }}
         >
-          <Avatar name={creatorProfile?.displayName ?? handle} size={64} />
+          <Avatar
+            name={creatorProfile?.displayName ?? handle}
+            src={creatorProfile?.profileImageUrl}
+            size={64}
+            initialsOnly
+          />
           <div className="b7 t18">
             {creatorProfile?.fullName ?? handle} isn't live right now
           </div>
@@ -608,8 +613,10 @@ export default function LiveStreamPage() {
             <div className="row gap12">
               <Avatar
                 name={creatorProfile?.displayName}
+                src={creatorProfile?.profileImageUrl}
                 size={44}
                 ring="var(--coral)"
+                initialsOnly
               />
               <div className="col">
                 <div className="row gap6 b7 uname">

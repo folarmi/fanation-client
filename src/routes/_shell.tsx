@@ -149,6 +149,7 @@ export default function AppLayout() {
               name={profile.name}
               size={38}
               src={myProfileData?.profileImageUrl}
+              initialsOnly
             />
             <div className="col grow" style={{ minWidth: 0 }}>
               <span

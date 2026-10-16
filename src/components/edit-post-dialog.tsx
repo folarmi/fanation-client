@@ -135,6 +135,7 @@ export function EditPostDialog({
                 name={raw.creator?.name}
                 src={raw.creator?.profilePic}
                 size={40}
+                initialsOnly
               />
               <div className="col">
                 <span className="b7 t14 uname">{raw.creator?.name}</span>

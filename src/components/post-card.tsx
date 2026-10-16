@@ -876,6 +876,7 @@ export function PostCard({
             onClick={
               isLive ? () => navigate(`/live/${post.handle}`) : undefined
             }
+            initialsOnly
           />
           <div className="col">
             <div className="row gap6">
@@ -1153,7 +1154,7 @@ export function PostCard({
               className="row gap10"
               style={{ padding: "7px 0", alignItems: "flex-start" }}
             >
-              <Avatar name={c.who} src={c.avatar} size={30} />
+              <Avatar name={c.who} src={c.avatar} size={30} initialsOnly />
               <div className="col">
                 <span className="t13">
                   <b className="uname">{c.mine ? "You" : c.who}</b>

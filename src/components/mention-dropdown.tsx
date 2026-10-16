@@ -87,6 +87,7 @@ export function MentionDropdown({
               name={user.displayName}
               src={user.profileImageUrl}
               size={30}
+              initialsOnly
             />
             <div className="col" style={{ minWidth: 0 }}>
               <span

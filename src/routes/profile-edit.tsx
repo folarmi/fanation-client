@@ -1062,7 +1062,7 @@ export default function EditProfilePage() {
                 position: "relative",
               }}
             >
-              <Avatar name={name} size={88} src={avatarUrl} />
+              <Avatar name={name} size={88} src={avatarUrl} initialsOnly />
             </div>
             <div
               className="row center"

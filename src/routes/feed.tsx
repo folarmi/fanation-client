@@ -267,6 +267,7 @@ function StoryViewer({
                   src={c.creator.profilePic}
                   size={30}
                   ring="#fff"
+                  initialsOnly
                 />
                 <div className="col">
                   <span className="b7 t13" style={{ color: "#fff" }}>
@@ -646,6 +647,7 @@ export default function FeedPage() {
                       src={data?.data?.profileImageUrl}
                       name="You"
                       size={56}
+                      initialsOnly
                     />
                   </div>
                   {/* Always reachable even when you already have a story —
@@ -701,6 +703,7 @@ export default function FeedPage() {
                         name={g.creator.name}
                         src={g.creator.profilePic}
                         size={56}
+                        initialsOnly
                       />
                     </div>
                   </div>
@@ -771,6 +774,7 @@ export default function FeedPage() {
                     src={data?.data?.profileImageUrl}
                     name="You"
                     size={40}
+                    initialsOnly
                   />
                   <button
                     className="input"
@@ -964,6 +968,7 @@ export default function FeedPage() {
                         src={creator.profileImageUrl}
                         name={creator.fullName}
                         size={38}
+                        initialsOnly
                       />
                       <div className="col">
                         <div className="row gap4 t14 b6 uname">
@@ -1038,6 +1043,7 @@ export default function FeedPage() {
                         src={creator.profileImageUrl}
                         size={32}
                         ring="var(--coral)"
+                        initialsOnly
                       />
                       <div className="col" style={{ minWidth: 0 }}>
                         <div
