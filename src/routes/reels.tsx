@@ -8,26 +8,31 @@ import type { RootState } from "@/services/store";
 import { useFetchProfile } from "@/hooks/apiHooks";
 import { useInfiniteGetData } from "@/hooks/api/use-api";
 import { useContentInteractions } from "@/hooks/useContentInteractions";
-import { mapContentToFeedPost, type RawContent } from "@/lib/adapters/content";
+import {
+  mapContentToFeedPost,
+  unwrapFeedItem,
+  type RawContent,
+} from "@/lib/adapters/content";
 
 /**
  * Reels.
  *
  * Real-ified from the fully-mocked version (CREATORS array, fake
- * likes/comments/captions). Deliberately NOT contents/feed, despite that
- * being this app's real feed endpoint — same reasoning as profile.tsx's
- * and search-results.tsx's identical note: the feed doc's Step 2 ("remove
- * anything the user has already seen") is a per-user, per-content record
- * that applies to ANY contents/feed query regardless of filter, not just
- * the specific query that first showed it. A video already scrolled past
- * once in the main feed (every PostCard auto-records a view at 50% visible
- * — see post-card.tsx's IntersectionObserver) would vanish from Reels too,
- * which is exactly backwards for a "browse videos" page — so this uses the
- * plain listing, filtered to mediaType=VIDEO, same as before this endpoint
- * existed. Reactions and comments go through the same useContentInteractions
- * hook PostCard uses, so a like/comment here is the same real action as
- * liking/commenting on the post from the main feed — these aren't a
- * separate "reel" entity.
+ * likes/comments/captions), now pointed at contents/feed (mediaType=VIDEO)
+ * on request, same ranked/personalized endpoint feed.tsx's main timeline
+ * uses — same wrapper shape ({source, score, content}), unwrapped here the
+ * same way via unwrapFeedItem. This was deliberately NOT the case before:
+ * the feed doc's Step 2 ("remove anything the user has already seen") is a
+ * per-user, per-content record that applies to ANY contents/feed query
+ * regardless of filter, not just the specific query that first showed it —
+ * so a video already scrolled past once in the main feed (every PostCard
+ * auto-records a view at 50% visible — see post-card.tsx's
+ * IntersectionObserver) will now vanish from Reels too, same as it would
+ * from a second scroll of the main feed. That's a known, accepted tradeoff
+ * of switching to this endpoint, not an oversight. Reactions and comments
+ * go through the same useContentInteractions hook PostCard uses, so a
+ * like/comment here is the same real action as liking/commenting on the
+ * post from the main feed — these aren't a separate "reel" entity.
  *
  * The layout is Instagram's desktop one, deliberately: a single 9:16 frame that
  * takes the height of the window, the caption in a column to its left, the
@@ -64,13 +69,16 @@ export default function ReelsPage() {
     fetchNextPage,
     hasNextPage,
   } = useInfiniteGetData({
-    url: `contents?mediaType=VIDEO&liveStream=false&sort=createdDate,desc`,
+    url: `contents/feed?mediaType=VIDEO&liveStream=false&sort=createdDate,desc`,
     queryKey: ["GetReels"],
     pageSize: 10,
   });
 
   const rawReels: RawContent[] = useMemo(
-    () => reelsData?.pages?.flatMap((page: any) => page.data?.content) ?? [],
+    () =>
+      (reelsData?.pages?.flatMap((page: any) => page.data?.content) ?? [])
+        .filter(Boolean)
+        .map(unwrapFeedItem),
     [reelsData],
   );
   const reels = useMemo(

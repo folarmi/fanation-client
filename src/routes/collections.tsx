@@ -19,6 +19,14 @@
 //     — cross-referenced against profile/creators (same bulk-fetch +
 //     email-match pattern feed.tsx already uses for live creators) to get
 //     a displayable name/avatar/username.
+//   - History: GET contents/history/watches and contents/history/likes —
+//     found directly in content-mgt's swagger docs (not documented in any
+//     feed doc). Each wraps the actual post as `content`, confirmed from a
+//     real contents/history/watches payload — same shape bookmarks already
+//     unwraps, so the same PostCard rendering applies. likes' wrapper shape
+//     is ASSUMED identical (same service, same pattern) but not separately
+//     confirmed from a real payload — if it renders empty despite the
+//     endpoint returning 200, check that assumption first.
 
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -41,6 +49,9 @@ interface SubscriptionRecord {
 export default function CollectionsPage() {
   const navigate = useNavigate();
   const [tab, setTab] = useState("Bookmarks");
+  const [historyMode, setHistoryMode] = useState<"Watched" | "Liked">(
+    "Watched",
+  );
   const { userObject } = useAppSelector((state: RootState) => state.auth);
   const { data: myProfile } = useFetchProfile(userObject);
   const myUsername = (myProfile as { data?: { username?: string } } | undefined)
@@ -120,6 +131,73 @@ export default function CollectionsPage() {
     }));
   }, [followingEmails, allUsers]);
 
+  // ── History (watched / liked) ────────────────────────────────────────
+  const {
+    data: watchHistoryData,
+    isLoading: watchHistoryLoading,
+    fetchNextPage: fetchNextWatched,
+    hasNextPage: hasMoreWatched,
+    isFetchingNextPage: isFetchingWatched,
+  } = useInfiniteGetData({
+    url: `contents/history/watches?userEmail=${userObject?.email}&sort=createdDate,desc`,
+    queryKey: ["GetWatchHistory", userObject?.email ?? ""],
+    enabled:
+      !!userObject?.email && tab === "History" && historyMode === "Watched",
+    pageSize: 20,
+  });
+  const watchedPosts: RawContent[] = useMemo(
+    () =>
+      (
+        watchHistoryData?.pages?.flatMap(
+          (page: any) => page?.data?.content ?? [],
+        ) ?? []
+      )
+        .map((entry: any) => entry?.content as RawContent | undefined)
+        .filter(
+          (post: RawContent | undefined): post is RawContent =>
+            !!post?.publicId,
+        ),
+    [watchHistoryData],
+  );
+
+  const {
+    data: likeHistoryData,
+    isLoading: likeHistoryLoading,
+    fetchNextPage: fetchNextLiked,
+    hasNextPage: hasMoreLiked,
+    isFetchingNextPage: isFetchingLiked,
+  } = useInfiniteGetData({
+    url: `contents/history/likes?userEmail=${userObject?.email}&sort=createdDate,desc`,
+    queryKey: ["GetLikeHistory", userObject?.email ?? ""],
+    enabled:
+      !!userObject?.email && tab === "History" && historyMode === "Liked",
+    pageSize: 20,
+  });
+  const likedPosts: RawContent[] = useMemo(
+    () =>
+      (
+        likeHistoryData?.pages?.flatMap(
+          (page: any) => page?.data?.content ?? [],
+        ) ?? []
+      )
+        .map((entry: any) => entry?.content as RawContent | undefined)
+        .filter(
+          (post: RawContent | undefined): post is RawContent =>
+            !!post?.publicId,
+        ),
+    [likeHistoryData],
+  );
+
+  const historyLoading =
+    historyMode === "Watched" ? watchHistoryLoading : likeHistoryLoading;
+  const historyPosts = historyMode === "Watched" ? watchedPosts : likedPosts;
+  const fetchNextHistory =
+    historyMode === "Watched" ? fetchNextWatched : fetchNextLiked;
+  const hasMoreHistory =
+    historyMode === "Watched" ? hasMoreWatched : hasMoreLiked;
+  const isFetchingHistory =
+    historyMode === "Watched" ? isFetchingWatched : isFetchingLiked;
+
   return (
     <div className="content">
       <h2 className="display t32" style={{ marginBottom: 16 }}>
@@ -129,7 +207,7 @@ export default function CollectionsPage() {
         className="row gap24"
         style={{ borderBottom: "1px solid var(--line)", marginBottom: 20 }}
       >
-        {["Bookmarks", "Subscriptions", "Following"].map((t) => (
+        {["Bookmarks", "Subscriptions", "Following", "History"].map((t) => (
           <div
             key={t}
             onClick={() => setTab(t)}
@@ -308,6 +386,56 @@ export default function CollectionsPage() {
             </div>
           )}
         </>
+      )}
+
+      {tab === "History" && (
+        <div className="col gap16" style={{ maxWidth: 640, margin: "0 auto" }}>
+          <div className="row gap8" style={{ marginBottom: 4 }}>
+            {(["Watched", "Liked"] as const).map((m) => (
+              <button
+                key={m}
+                className={"tag" + (historyMode === m ? " on" : "")}
+                style={{ cursor: "pointer", border: "none" }}
+                onClick={() => setHistoryMode(m)}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+          {historyLoading && (
+            <div className="card row center" style={{ padding: 48 }}>
+              <span className="muted t13">Loading…</span>
+            </div>
+          )}
+          {!historyLoading && historyPosts.length === 0 && (
+            <div
+              className="card col center gap10"
+              style={{ padding: 52, textAlign: "center" }}
+            >
+              <div className="feature-ic" style={{ background: "var(--fill)" }}>
+                <Icon n={historyMode === "Watched" ? "eye" : "heart"} c="var(--muted)" />
+              </div>
+              <div className="b7">
+                {historyMode === "Watched"
+                  ? "Nothing watched yet"
+                  : "Nothing liked yet"}
+              </div>
+              <div className="muted t13">
+                {historyMode === "Watched"
+                  ? "Posts you've viewed will show up here."
+                  : "Posts you've reacted to will show up here."}
+              </div>
+            </div>
+          )}
+          {historyPosts.map((post) => (
+            <PostCard key={post.publicId} raw={post} />
+          ))}
+          <InfiniteLoader
+            onLoadMore={fetchNextHistory}
+            hasMore={hasMoreHistory}
+            isLoading={isFetchingHistory}
+          />
+        </div>
       )}
     </div>
   );

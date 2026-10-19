@@ -372,7 +372,13 @@ export function Avatar({
       .slice(0, 2)
       .join("") || "?"
   ).toUpperCase();
-  const url = initialsOnly ? src || undefined : src ?? avatarFor(name);
+  // Some real profiles come back with profileImageUrl as the literal
+  // string "null" rather than an actual null/absent field (confirmed from
+  // a real subscriptions/creator/{usid}/subscribers payload) — a truthy
+  // string that would otherwise slip past both the ??/|| fallback below
+  // and the initials-vs-stock-photo branching entirely.
+  const cleanSrc = src && src !== "null" && src !== "undefined" ? src : undefined;
+  const url = initialsOnly ? cleanSrc : cleanSrc ?? avatarFor(name);
   const [broken, setBroken] = useState(false);
   return (
     <div

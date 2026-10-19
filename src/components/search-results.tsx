@@ -2,7 +2,10 @@
 //
 // The topbar search box — was a plain, non-functional `<input>` with just a
 // placeholder (no state, no query, nothing). Wired to two real endpoints:
-//   - GET profile/creators?search= for people
+//   - GET profile/users?search= for people — profile/creators (CREATOR-role
+//     only) was the wrong directory for this same reason collections.tsx's
+//     Following tab already flagged: a search should find ANY account, not
+//     just creators.
 //   - GET contents?search= for posts — deliberately the OLD, deprecated
 //     listing, NOT contents/feed. The feed doc's Step 2 ("remove anything
 //     the user has already seen") applies unconditionally, even through a
@@ -48,7 +51,7 @@ export function SearchResults() {
   }, []);
 
   const { data: creatorsData, isLoading: creatorsLoading } = useGetData({
-    url: `profile/creators?search=${encodeURIComponent(debounced)}&size=5`,
+    url: `profile/users?search=${encodeURIComponent(debounced)}&size=5`,
     queryKey: ["SearchCreators", debounced],
     enabled: debounced.length > 0,
   });
@@ -132,7 +135,7 @@ export function SearchResults() {
           {creators.length > 0 && (
             <div className="col gap2" style={{ marginBottom: posts.length ? 8 : 0 }}>
               <div className="up muted t12" style={{ padding: "6px 8px" }}>
-                Creators
+                People
               </div>
               {creators.map((c) => (
                 <div
