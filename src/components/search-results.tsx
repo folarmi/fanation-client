@@ -34,6 +34,7 @@ export function SearchResults() {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<"People" | "Posts">("People");
 
   useEffect(() => {
     const id = setTimeout(() => setDebounced(query.trim()), 300);
@@ -51,12 +52,12 @@ export function SearchResults() {
   }, []);
 
   const { data: creatorsData, isLoading: creatorsLoading } = useGetData({
-    url: `profile/users?search=${encodeURIComponent(debounced)}&size=5`,
+    url: `profile/users?search=${encodeURIComponent(debounced)}&size=15`,
     queryKey: ["SearchCreators", debounced],
     enabled: debounced.length > 0,
   });
   const { data: postsData, isLoading: postsLoading } = useGetData({
-    url: `contents?search=${encodeURIComponent(debounced)}&size=5`,
+    url: `contents?search=${encodeURIComponent(debounced)}&size=15`,
     queryKey: ["SearchPosts", debounced],
     enabled: debounced.length > 0,
   });
@@ -76,6 +77,7 @@ export function SearchResults() {
     setOpen(false);
     setQuery("");
     setDebounced("");
+    setTab("People");
   };
 
   return (
@@ -107,95 +109,140 @@ export function SearchResults() {
 
       {showPanel && (
         <div
-          className="card no-scrollbar"
+          className="card"
           style={{
             position: "absolute",
             top: "calc(100% + 6px)",
             left: 0,
             right: 0,
             zIndex: 140,
-            padding: 8,
-            maxHeight: 420,
-            overflowY: "auto",
+            padding: 0,
+            maxHeight: 460,
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
+            // .card's own background (--card) is a near-transparent tint
+            // meant to sit over the plain page background — fine in flow,
+            // but this panel floats over arbitrary scrolled feed content
+            // (exactly the hazard chat-popups.tsx's identical note already
+            // flagged), which bled straight through it. --card2 is the
+            // solid surface Menu/modals already use for exactly this.
+            background: "var(--card2)",
             boxShadow: "0 14px 44px rgba(0,0,0,.45)",
           }}
         >
-          {isLoading && (
-            <div className="muted t13" style={{ padding: "10px 8px" }}>
-              Searching…
-            </div>
-          )}
+          <div
+            className="row gap16"
+            style={{
+              padding: "4px 12px",
+              borderBottom: "1px solid var(--line)",
+              flexShrink: 0,
+            }}
+          >
+            {(["People", "Posts"] as const).map((tb) => (
+              <button
+                key={tb}
+                onClick={() => setTab(tb)}
+                style={{
+                  padding: "10px 2px",
+                  fontWeight: 600,
+                  fontSize: 13,
+                  color: tab === tb ? "var(--text)" : "var(--muted)",
+                  borderBottom:
+                    tab === tb
+                      ? "2px solid var(--blue-ink)"
+                      : "2px solid transparent",
+                }}
+              >
+                {tb}
+                {(tb === "People" ? creators.length : posts.length) > 0 &&
+                  ` (${tb === "People" ? creators.length : posts.length})`}
+              </button>
+            ))}
+          </div>
 
-          {!isLoading && !hasResults && (
-            <div className="muted t13" style={{ padding: "10px 8px" }}>
-              No results for "{debounced}"
-            </div>
-          )}
-
-          {creators.length > 0 && (
-            <div className="col gap2" style={{ marginBottom: posts.length ? 8 : 0 }}>
-              <div className="up muted t12" style={{ padding: "6px 8px" }}>
-                People
+          <div className="no-scrollbar" style={{ overflowY: "auto", padding: 8 }}>
+            {isLoading && (
+              <div className="muted t13" style={{ padding: "10px 8px" }}>
+                Searching…
               </div>
-              {creators.map((c) => (
-                <div
-                  key={c.publicId}
-                  className="row gap10"
-                  style={{ padding: "8px", borderRadius: 10, cursor: "pointer" }}
-                  onClick={() => {
-                    close();
-                    navigate(`/creator/${c.username}`);
-                  }}
-                >
-                  <Avatar name={c.fullName} src={c.profileImageUrl} size={32} initialsOnly />
-                  <div className="col" style={{ minWidth: 0 }}>
-                    <div
-                      className="t13 b6"
-                      style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                    >
-                      {c.fullName}
-                    </div>
-                    <div className="muted t12">@{c.username}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+            )}
 
-          {posts.length > 0 && (
-            <div className="col gap2">
-              <div className="up muted t12" style={{ padding: "6px 8px" }}>
-                Posts
+            {!isLoading && !hasResults && (
+              <div className="muted t13" style={{ padding: "10px 8px" }}>
+                No results for "{debounced}"
               </div>
-              {posts.map((p) => (
-                <div
-                  key={p.publicId}
-                  className="row gap10"
-                  style={{ padding: "8px", borderRadius: 10, cursor: "pointer" }}
-                  onClick={() => {
-                    close();
-                    navigate(`/feed/${p.publicId}`);
-                  }}
-                >
-                  <Avatar name={p.creator?.name} src={p.creator?.profilePic} size={32} initialsOnly />
-                  <div className="col" style={{ minWidth: 0 }}>
-                    <div
-                      className="t13 b6"
-                      style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                    >
-                      {p.creator?.name}
-                    </div>
-                    <div
-                      className="muted t12"
-                      style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                    >
-                      {p.message || "(no caption)"}
+            )}
+
+            {!isLoading && tab === "People" && creators.length > 0 && (
+              <div className="col gap2">
+                {creators.map((c) => (
+                  <div
+                    key={c.publicId}
+                    className="row gap10"
+                    style={{ padding: "8px", borderRadius: 10, cursor: "pointer" }}
+                    onClick={() => {
+                      close();
+                      navigate(`/creator/${c.username}`);
+                    }}
+                  >
+                    <Avatar name={c.fullName} src={c.profileImageUrl} size={32} initialsOnly />
+                    <div className="col" style={{ minWidth: 0 }}>
+                      <div
+                        className="t13 b6"
+                        style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                      >
+                        {c.fullName}
+                      </div>
+                      <div className="muted t12">@{c.username}</div>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
+            {!isLoading && tab === "People" && creators.length === 0 && hasResults && (
+              <div className="muted t13" style={{ padding: "10px 8px" }}>
+                No people match "{debounced}"
+              </div>
+            )}
+
+            {!isLoading && tab === "Posts" && posts.length > 0 && (
+              <div className="col gap2">
+                {posts.map((p) => (
+                  <div
+                    key={p.publicId}
+                    className="row gap10"
+                    style={{ padding: "8px", borderRadius: 10, cursor: "pointer" }}
+                    onClick={() => {
+                      close();
+                      navigate(`/feed/${p.publicId}`);
+                    }}
+                  >
+                    <Avatar name={p.creator?.name} src={p.creator?.profilePic} size={32} initialsOnly />
+                    <div className="col" style={{ minWidth: 0 }}>
+                      <div
+                        className="t13 b6"
+                        style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                      >
+                        {p.creator?.name}
+                      </div>
+                      <div
+                        className="muted t12"
+                        style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                      >
+                        {p.message || "(no caption)"}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {!isLoading && tab === "Posts" && posts.length === 0 && hasResults && (
+              <div className="muted t13" style={{ padding: "10px 8px" }}>
+                No posts match "{debounced}"
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
