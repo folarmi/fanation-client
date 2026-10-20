@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
 import { useAppStore, useT } from "@/lib/core";
+import { Avatar } from "@/lib/ui";
 import { LinkRow, SettingsNav, ToggleRow } from "@/components/settings-nav";
 import { useAppSelector } from "@/services/hook";
 import type { RootState } from "@/services/store";
+import { useGetData } from "@/hooks/api/use-api";
 import {
   useFetchPrivacyAndSafetySettings,
   useUpdatePrivacySettings,
@@ -16,6 +17,13 @@ import {
 // `password` and `post.posts` have no description anywhere in the API
 // spec — their labels below are a best-effort reading of the field name,
 // not a confirmed meaning.
+//
+// Trimmed down to just what the design shows: `password`, `post.posts`,
+// `watermark`, `drmVideoProtection`, and the blocked-IP/country lists all
+// stay in this state (seeded from the real fetch, included in every save)
+// but have no toggle/row in the UI below — same "don't silently wipe real
+// backend state the UI doesn't expose" call the blocked-IP/country lists
+// already made before this trim.
 interface PrivacyState {
   profile: {
     activityStatus: boolean;
@@ -31,8 +39,6 @@ interface PrivacyState {
     postTipsSum: boolean;
   };
   watermark: { pictures: boolean; videos: boolean };
-  // Not rendered as toggles — these are lists (blocked IPs/countries), not
-  // booleans. Kept in state only so a save doesn't silently wipe them.
   safety: {
     blockedByGeneralIpAddresses: unknown[];
     blockedByCountry: unknown[];
@@ -57,11 +63,36 @@ const DEFAULT_STATE: PrivacyState = {
 
 export default function SettingsPrivacyPage() {
   const S = useAppStore();
-  const navigate = useNavigate();
   const t = useT();
   const { userObject } = useAppSelector((state: RootState) => state.auth);
   const { data: privacySettings } = useFetchPrivacyAndSafetySettings(userObject);
   const updatePrivacy = useUpdatePrivacySettings();
+
+  // Moved in from the old standalone /settings/blocked page — a nav tab
+  // just to show one list didn't earn its own place next to Account/
+  // Notifications/Display/Privacy/Interests, and it's safety-adjacent
+  // content anyway. Same GET profile/block this page's own "Blocked
+  // accounts" row already linked out to.
+  const { data: blockedData, isLoading: blockedLoading } = useGetData({
+    url: "profile/block",
+    queryKey: ["GetBlockedUsers"],
+    enabled: !!userObject?.email,
+  });
+  const blockedHandles = useMemo(() => {
+    const payload = (blockedData as { data?: unknown } | undefined)?.data;
+    const list: unknown[] = Array.isArray(payload)
+      ? payload
+      : ((payload as { content?: unknown[] } | undefined)?.content ?? []);
+    return list
+      .map((entry) =>
+        typeof entry === "string"
+          ? entry
+          : (entry as { username?: string } | undefined)?.username,
+      )
+      .filter((h): h is string => !!h);
+  }, [blockedData]);
+
+  const [showBlocked, setShowBlocked] = useState(false);
 
   const [state, setState] = useState<PrivacyState>(DEFAULT_STATE);
 
@@ -87,18 +118,12 @@ export default function SettingsPrivacyPage() {
       [group]: { ...s[group], [key]: !s[group][key] },
     }));
 
-  const flipDrm = () =>
-    setState((s) => ({ ...s, drmVideoProtection: !s.drmVideoProtection }));
-
   const save = () => {
     updatePrivacy.mutate({
       privacyRequest: state,
       credentialRequest: { email: userObject?.email, role: userObject?.role, usid: userObject?.usid },
     });
   };
-
-  const blockedIpCount = state.safety.blockedByGeneralIpAddresses.length;
-  const blockedCountryCount = state.safety.blockedByCountry.length;
 
   return (
     <div className="content" style={{ maxWidth: 980 }}>
@@ -128,17 +153,10 @@ export default function SettingsPrivacyPage() {
             />
             <hr className="divider" />
             <ToggleRow
-              label="Show following list"
+              label="Public following list"
               sub="Allow others to see who you follow"
               on={state.profile.friendsList}
               onChange={() => flip("profile", "friendsList")}
-            />
-            <hr className="divider" />
-            <ToggleRow
-              label="Password-protect your profile"
-              sub="Require a password for others to view your profile"
-              on={state.profile.password}
-              onChange={() => flip("profile", "password")}
             />
           </div>
 
@@ -156,12 +174,6 @@ export default function SettingsPrivacyPage() {
             <div className="up muted" style={{ padding: "14px 18px" }}>Content</div>
             <hr className="divider" />
             <ToggleRow
-              label="Show posts on profile"
-              on={state.post.posts}
-              onChange={() => flip("post", "posts")}
-            />
-            <hr className="divider" />
-            <ToggleRow
               label="Allow comments only from paying subscribers"
               on={state.post.allowCommentsFromSubscribers}
               onChange={() => flip("post", "allowCommentsFromSubscribers")}
@@ -175,45 +187,47 @@ export default function SettingsPrivacyPage() {
           </div>
 
           <div className="card" style={{ padding: 0, overflow: "hidden" }}>
-            <div className="up muted" style={{ padding: "14px 18px" }}>Watermark</div>
-            <hr className="divider" />
-            <ToggleRow
-              label="Watermark photos"
-              on={state.watermark.pictures}
-              onChange={() => flip("watermark", "pictures")}
-            />
-            <hr className="divider" />
-            <ToggleRow
-              label="Watermark videos"
-              on={state.watermark.videos}
-              onChange={() => flip("watermark", "videos")}
-            />
-            <hr className="divider" />
-            <ToggleRow
-              label="DRM video protection"
-              sub="Protect your videos from being downloaded or screen-recorded"
-              on={state.drmVideoProtection}
-              onChange={flipDrm}
-            />
-          </div>
-
-          <div className="card" style={{ padding: 0, overflow: "hidden" }}>
             <div className="up muted" style={{ padding: "14px 18px" }}>Safety</div>
             <hr className="divider" />
             <LinkRow
               label="Blocked accounts"
-              onClick={() => navigate("/settings/blocked")}
+              onClick={() => setShowBlocked((v) => !v)}
             />
-            <hr className="divider" />
-            <LinkRow
-              label={`Blocked IP addresses (${blockedIpCount})`}
-              onClick={() => S.toast("Managing blocked IP addresses isn't available yet.")}
-            />
-            <hr className="divider" />
-            <LinkRow
-              label={`Blocked countries (${blockedCountryCount})`}
-              onClick={() => S.toast("Managing blocked countries isn't available yet.")}
-            />
+            {showBlocked && (
+              <>
+                <hr className="divider" />
+                {blockedLoading && (
+                  <div className="muted t13" style={{ padding: "0 18px 14px" }}>
+                    Loading…
+                  </div>
+                )}
+                {!blockedLoading && blockedHandles.length === 0 && (
+                  <div className="muted t13" style={{ padding: "0 18px 14px" }}>
+                    Accounts you block from a profile or post will show up
+                    here.
+                  </div>
+                )}
+                {!blockedLoading &&
+                  blockedHandles.map((handle) => (
+                    <div
+                      key={handle}
+                      className="row between"
+                      style={{ padding: "9px 18px", gap: 16 }}
+                    >
+                      <div className="row gap10">
+                        <Avatar name={handle} size={28} />
+                        <span className="t13 b6">@{handle}</span>
+                      </div>
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => S.unblock(handle)}
+                      >
+                        Unblock
+                      </button>
+                    </div>
+                  ))}
+              </>
+            )}
           </div>
 
           <button

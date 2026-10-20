@@ -8,7 +8,6 @@ const TABS: Array<[string, string]> = [
   ["/settings/display", "settings_display"],
   ["/settings/privacy", "settings_privacy"],
   ["/settings/preferences", "settings_preferences"],
-  ["/settings/blocked", "settings_blocked"],
 ];
 
 /** The category rail every settings page shares — reuses `.navi`/`.navi.on`,

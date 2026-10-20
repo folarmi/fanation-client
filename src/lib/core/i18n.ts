@@ -59,7 +59,7 @@ const en: Dict = {
   skip_to_main: "Skip to main content", main_nav: "Main navigation",
   collapse: "Collapse", expand: "Expand", sign_out: "Sign out", log_out: "Log out",
   settings_title: "Settings", settings_account: "Account", settings_notifications: "Notifications",
-  settings_display: "Display", settings_privacy: "Privacy and safety", settings_preferences: "Interests", settings_blocked: "Blocked accounts",
+  settings_display: "Display", settings_privacy: "Privacy and safety", settings_preferences: "Interests",
   save_changes: "Save changes", language: "Language", theme: "Theme",
   theme_light: "Light", theme_dark: "Dark", theme_system: "System", back: "Back",
   language_updated: "Language updated",

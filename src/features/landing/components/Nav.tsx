@@ -167,7 +167,16 @@ export default function Nav() {
             {l.label}
           </a>
         ))}
-        <Link to="/signup" onClick={() => setOpen(false)} className="mt-4 text-white text-lg font-bold px-10 py-4 rounded-full"
+        {/* The desktop header's "Log in" link is `hidden md:inline-flex` —
+            gone below the breakpoint along with the rest of the header's
+            right side, with nothing in this overlay replacing it. A
+            returning user on mobile had Start Creating as their only way
+            in, with no path back to an existing account at all. */}
+        <Link to="/login" onClick={() => setOpen(false)}
+          className="text-xl font-bold ink transition-colors">
+          Log in
+        </Link>
+        <Link to="/signup" onClick={() => setOpen(false)} className="text-white text-lg font-bold px-10 py-4 rounded-full"
           style={{ background: 'var(--blue-solid)' }}>
           Start Creating →
         </Link>
