@@ -9,7 +9,7 @@ import { ModalHost } from "@/components/modals";
 import { ChatPopups } from "@/components/chat-popups";
 import RouteFallback from "@/components/route-fallback";
 import { SearchResults } from "@/components/search-results";
-import { useFetchProfile } from "@/hooks/apiHooks";
+import { useFetchMyPreferences, useFetchProfile } from "@/hooks/apiHooks";
 import { useAppSelector } from "@/services/hook";
 import { RootState } from "@/services/store";
 
@@ -43,6 +43,18 @@ export default function AppLayout() {
   const isCreator = userObject?.role === "CREATOR";
   const becomeCreator = useAppStore((s) => s.becomeCreator);
   const openModal = useAppStore((s) => s.openModal);
+  // Was useAppStore((s) => s.prefsSet) — a localStorage-only flag, set the
+  // moment the mock PreferencesModal's old save path ran. Wrong signal for
+  // a real, server-persisted preference: a new browser/device has no such
+  // flag regardless of what's actually saved against this account, so the
+  // onboarding modal would wrongly reopen every time. The real "has this
+  // account already set preferences" answer is GET profile/preferences/my
+  // coming back non-empty — same query the modal itself now reads.
+  const { data: myPreferences, isLoading: prefsLoading } =
+    useFetchMyPreferences(userObject);
+  const hasPreferences =
+    ((myPreferences as { data?: { preferenceResponses?: unknown[] } } | undefined)
+      ?.data?.preferenceResponses?.length ?? 0) > 0;
   const [menu, setMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -76,6 +88,16 @@ export default function AppLayout() {
 
   // Any navigation closes the drawer, including a tap on a link inside it.
   useEffect(() => setMenu(false), [pathname]);
+
+  // Show preferences modal once for new users who haven't set their
+  // interests yet — waits on the real fetch rather than deciding on mount,
+  // since (unlike the old localStorage flag) there's no synchronous local
+  // answer to "does this account already have preferences saved".
+  useEffect(() => {
+    if (prefsLoading || hasPreferences) return;
+    const id = setTimeout(() => openModal("preferences"), 800);
+    return () => clearTimeout(id);
+  }, [prefsLoading, hasPreferences, openModal]);
 
   // Route title + focus management on every navigation.
   useEffect(() => {

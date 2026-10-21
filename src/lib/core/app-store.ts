@@ -3,6 +3,7 @@ import api from "@/services/axios";
 import { SEED_FEED, TX_SEED } from "./data";
 import { readStoredTheme, writeStoredTheme } from "./theme-storage";
 import { readStoredLanguage, writeStoredLanguage } from "./language-storage";
+import { detectCurrencyCode } from "./currency";
 import type {
   ModalState,
   PayoutReq,
@@ -28,6 +29,7 @@ export interface AppState {
   authed: boolean;
   theme: "dark" | "light";
   language: string;
+  currency: string;
   profile: {
     fullName: string;
     name: string; // display name — what the sidebar, profile header and @mentions show
@@ -78,6 +80,7 @@ export interface AppState {
   setAuthed(v: boolean): void;
   setTheme(t: "dark" | "light"): void;
   setLanguage(code: string): void;
+  setCurrency(code: string): void;
   updateProfile(p: Partial<AppState["profile"]>): void;
   becomeCreator(): void;
   toast(
@@ -144,6 +147,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
      it. Everything else in this store is session state and stays in memory. */
   theme: readStoredTheme(),
   language: readStoredLanguage(),
+  currency: (() => { try { return localStorage.getItem("fan_currency") || detectCurrencyCode(); } catch { return "USD"; } })(),
   /* Matches the identity the sidebar's account card and the settings/logout
      copy already showed before this was editable — changing it here is the
      only place that needs to change now that both read from the store. */
@@ -197,6 +201,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
   modal: null,
 
   setAuthed: (v) => set({ authed: v }),
+
+  setCurrency: (code) => {
+    try { localStorage.setItem("fan_currency", code); } catch { /* storage blocked */ }
+    set({ currency: code });
+  },
   /* Write first, then set. Only an explicit choice is ever stored — a visitor
      who never touches the toggle leaves no key behind, so the default stays
      changeable without stranding anyone on a value they never picked. */

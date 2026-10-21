@@ -8,6 +8,16 @@ import { useFetchLinkedAccounts } from "@/hooks/apiHooks";
 // Backend enum values (TIKTOK/X_APP/FACEBOOK/GOOGLE) differ from this app's
 // route slugs (tiktok/x/facebook/google) — mapped here rather than changing
 // either convention.
+//
+// Design's merge added a second "Content preferences" card to this exact
+// page, backed by a hardcoded PREF_CATS list and the mock S.preferences/
+// S.setPreferences store (localStorage only, no API call) — a full
+// duplicate of the real, already-working Interests page at
+// /settings/preferences (settings-preferences.tsx), which drives the same
+// concept off the real preferences catalog and persists through
+// POST/DELETE profile/preferences. Keeping both would mean two different
+// "set your interests" UIs with two different, disconnected data sources
+// on the same settings area. Dropped here in favor of the one that's real.
 const PROVIDERS = [
   ["tiktok", "TikTok", "TIKTOK"],
   ["x", "X App", "X_APP"],

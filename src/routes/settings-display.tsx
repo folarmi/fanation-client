@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LANGUAGES, isLanguageSupported, translate, useAppStore, useT } from "@/lib/core";
+import { LANGUAGES, SUPPORTED_CURRENCIES, isLanguageSupported, translate, useAppStore, useT } from "@/lib/core";
 import { RadioRow, SettingsNav } from "@/components/settings-nav";
 import { useAppSelector } from "@/services/hook";
 import type { RootState } from "@/services/store";
@@ -25,6 +25,7 @@ export default function SettingsDisplayPage() {
 
   const [language, setLanguage] = useState(S.language);
   const [themeChoice, setThemeChoice] = useState<ThemeChoice>(S.theme);
+  const [currency, setCurrencyLocal] = useState(S.currency);
 
   // Hydrate from whatever was last saved server-side. The local store stays
   // the thing the rest of the app actually renders off (theme/i18n), this
@@ -70,6 +71,10 @@ export default function SettingsDisplayPage() {
       return;
     }
     S.setLanguage(language);
+    // Currency has no confirmed field on this display-settings endpoint
+    // (same partial-persistence gap this file's own BACKEND_LANGUAGE note
+    // already flags for 3-of-6 languages) — local-only, same as before.
+    if (currency !== S.currency) S.setCurrency(currency);
 
     updateDisplay.mutate(
       {
@@ -114,6 +119,21 @@ export default function SettingsDisplayPage() {
                 {i < THEME_CHOICES.length - 1 && <hr className="divider" />}
               </div>
             ))}
+          </div>
+
+          <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+            <div className="up muted" style={{ padding: "14px 18px" }}>Currency</div>
+            <hr className="divider" />
+            <div style={{ padding: "13px 18px" }}>
+              <select className="input" value={currency} onChange={(e) => setCurrencyLocal(e.target.value)}>
+                {SUPPORTED_CURRENCIES.map((code) => (
+                  <option key={code} value={code}>{code}</option>
+                ))}
+              </select>
+              <p className="muted t12" style={{ marginTop: 8 }}>
+                Prices in the app will display in {currency}. Payments are processed in USD.
+              </p>
+            </div>
           </div>
 
           <button

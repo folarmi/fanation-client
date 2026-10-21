@@ -822,16 +822,25 @@
 // }
 
 import { useEffect, useRef, useState } from "react";
-import { CREATORS, useAppStore } from "@/lib/core";
+import { useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { CREATORS, useAppStore, formatPrice, toUsd } from "@/lib/core";
 import type { Creator, Post } from "@/lib/core";
 import { Avatar, Icon, Photo, Verified, mediaFor, poolFor } from "@/lib/ui";
 import { LinkRow } from "@/components/settings-nav";
 import { useLogout } from "@/hooks/auth/use-logout";
-import { useNavigate } from "react-router-dom";
 import { PostComposer } from "@/components/post-composer";
 import { StoryComposer } from "@/components/story-composer";
 import { useCustomMutation } from "@/hooks/api/use-api";
 import type { FeedPost } from "@/lib/adapters/content";
+import { useAppSelector } from "@/services/hook";
+import type { RootState } from "@/services/store";
+import {
+  useAddPreferences,
+  useFetchAllPreferences,
+  useFetchMyPreferences,
+  useRemovePreferences,
+} from "@/hooks/apiHooks";
 
 const MODAL_LABELS: Record<string, string> = {
   subscribe: "Subscribe",
@@ -846,6 +855,7 @@ const MODAL_LABELS: Record<string, string> = {
   paidmsg: "Unlock message",
   logout: "Log out",
   chatinfo: "Chat info",
+  preferences: "Set your interests",
 };
 
 const FOCUSABLE = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
@@ -913,9 +923,12 @@ export function ModalHost() {
     paidmsg: <PaidMsgModal threadKey={(modal.d as string) || "sofiaa"} />,
     logout: <LogoutModal />,
     chatinfo: <ChatInfoModal c={modal.d as Creator} />,
+    preferences: <PreferencesModal />,
   };
   const body = M[modal.t];
   if (!body) return null;
+
+  const WIDE_MODALS = new Set<string>(["preferences"]);
 
   const trapFocus = (e: React.KeyboardEvent) => {
     if (e.key !== "Tab") return;
@@ -936,7 +949,7 @@ export function ModalHost() {
     <div className="overlay" onClick={close}>
       <div
         ref={dialogRef}
-        className="modal"
+        className={"modal" + (WIDE_MODALS.has(modal.t) ? " modal-wide" : "")}
         role="dialog"
         aria-modal="true"
         aria-label={MODAL_LABELS[modal.t] ?? "Dialog"}
@@ -998,16 +1011,55 @@ function SubscribeModal({ c = CREATORS[0] }: { c?: Creator }) {
   );
 }
 
-const PACKS: Array<[number, string]> = [
-  [500, "$5"],
-  [1200, "$10"],
-  [2600, "$20"],
-  [7000, "$49"],
-];
+// USD base prices for each pack — currency conversion applied at render time
+const PACK_USD: Array<[number, number]> = [[500, 5], [1200, 10], [2600, 20], [7000, 49]];
+// Coins per USD — scales linearly for custom amounts
+const COINS_PER_USD = 100;
 
 function CoinsModal() {
-  const { coins, buyCoins, closeModal } = useAppStore();
-  const [sel, setSel] = useState(2);
+  const { coins, buyCoins, closeModal, currency } = useAppStore();
+  const [sel, setSel] = useState<number | null>(2);
+  const [customLocal, setCustomLocal] = useState("");
+
+  // Custom input is in local currency; convert to USD for coin calc
+  const customVal = parseFloat(customLocal);
+  const customValid = !isNaN(customVal) && customVal >= 1;
+  const customUsd = customValid ? toUsd(customVal, currency) : 0;
+  const customCoins = customValid ? Math.floor(customUsd * COINS_PER_USD) : 0;
+
+  const activePack = sel !== null ? PACK_USD[sel] : null;
+  const displayCoins = activePack ? activePack[0] : customCoins;
+  const canBuy = activePack !== null || customValid;
+
+  const handleCustomChange = (v: string) => {
+    const clean = v.replace(/[^0-9.]/g, "").replace(/^(\d*\.?\d*).*$/, "$1");
+    setCustomLocal(clean);
+    setSel(null);
+  };
+
+  const handlePackSelect = (i: number) => {
+    setSel(i);
+    setCustomLocal("");
+  };
+
+  const handleBuy = () => {
+    if (!canBuy) return;
+    if (activePack) {
+      buyCoins(activePack[0], formatPrice(activePack[1], currency));
+    } else {
+      buyCoins(customCoins, formatPrice(customUsd, currency));
+    }
+    closeModal();
+  };
+
+  // Currency symbol for the custom input prefix
+  const currencySymbol = (() => {
+    try {
+      return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 0 })
+        .formatToParts(0).find((p) => p.type === "currency")?.value ?? currency;
+    } catch { return currency; }
+  })();
+
   return (
     <>
       <div className="b7 t20" style={{ marginBottom: 4 }}>
@@ -1020,27 +1072,45 @@ function CoinsModal() {
         <span>Current balance</span>
         <span className="amber b7">{coins.toLocaleString()} coins</span>
       </div>
-      <div className="grid g2 gap10" style={{ marginBottom: 16 }}>
-        {PACKS.map((p, i) => (
-          <button key={i} onClick={() => setSel(i)} aria-pressed={sel === i} className="card col center gap4"
+      <div className="grid g2 gap10" style={{ marginBottom: 14 }}>
+        {PACK_USD.map(([packCoins, usd], i) => (
+          <button key={i} onClick={() => handlePackSelect(i)} aria-pressed={sel === i} className="card col center gap4"
             style={{ padding: 16, borderColor: sel === i ? "var(--amber)" : "var(--line)", background: sel === i ? "rgba(252,164,75,.06)" : "" }}>
-            <span className="chip-coin"><Icon n="coin" s={14} />{p[0].toLocaleString()}</span>
-            <span className="b7 t18">{p[1]}</span>
+            <span className="chip-coin"><Icon n="coin" s={14} />{packCoins.toLocaleString()}</span>
+            <span className="b7 t18">{formatPrice(usd, currency)}</span>
           </button>
         ))}
       </div>
-      <button
-        className="btn btn-coin btn-block"
-        onClick={() => {
-          buyCoins(PACKS[sel][0], PACKS[sel][1]);
-          closeModal();
-        }}
-      >
-        Pay {PACKS[sel][1]}.00 · get {PACKS[sel][0].toLocaleString()} coins
-      </button>
-      <div className="row center muted2 t12" style={{ marginTop: 10 }}>
-        Charged to Visa ·· 6411 via Paystack
+
+      {/* Custom amount — input is in local currency */}
+      <div className="card" style={{ padding: "12px 14px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10 }}>
+        <span className="muted t13" style={{ flex: "none" }}>Custom amount</span>
+        <div className="row gap6 grow" style={{ position: "relative" }}>
+          <span className="muted b6" style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", pointerEvents: "none", fontSize: 13 }}>
+            {currencySymbol}
+          </span>
+          <input
+            className="input"
+            style={{ paddingLeft: currencySymbol.length > 2 ? 48 : currencySymbol.length > 1 ? 36 : 22, flex: 1 }}
+            placeholder="0.00"
+            inputMode="decimal"
+            aria-label={`Custom amount in ${currency}`}
+            value={customLocal}
+            onChange={(e) => handleCustomChange(e.target.value)}
+          />
+        </div>
+        {customValid && (
+          <span className="chip-coin" style={{ flex: "none" }}>
+            <Icon n="coin" s={13} />{customCoins.toLocaleString()}
+          </span>
+        )}
       </div>
+
+      <button className="btn btn-coin btn-block" disabled={!canBuy} onClick={handleBuy}>
+        {canBuy
+          ? `Pay ${activePack ? formatPrice(activePack[1], currency) : formatPrice(customUsd, currency)} · get ${displayCoins.toLocaleString()} coins`
+          : "Select an amount"}
+      </button>
     </>
   );
 }
@@ -1595,6 +1665,149 @@ function ChatInfoModal({ c = CREATORS[0] }: { c?: Creator }) {
             </div>
           ))}
         </div>
+      </div>
+    </div>
+  );
+}
+// Real-ified against the real preferences catalog instead of the mock
+// PREF_CATS list + S.preferences/S.setPreferences local-only store (which
+// never called an API — a "saved" selection would evaporate on another
+// device or a cleared localStorage). Same GET .../all, GET .../my, POST
+// add, DELETE remove pattern settings-preferences.tsx's real Interests
+// page already proved — this is the onboarding-moment version of the same
+// real catalog, not a second disconnected one.
+interface Preference {
+  preferenceId: number;
+  preferenceName: string;
+  imageUrl?: string;
+}
+
+function PreferencesModal() {
+  const queryClient = useQueryClient();
+  const closeModal = useAppStore((s) => s.closeModal);
+  const { userObject } = useAppSelector((s: RootState) => s.auth);
+  const { data: allData, isLoading } = useFetchAllPreferences(userObject);
+  const { data: myData } = useFetchMyPreferences(userObject);
+  const addPreferences = useAddPreferences();
+  const removePreferences = useRemovePreferences();
+
+  const all: Preference[] =
+    (allData as { data?: { preferenceResponses?: Preference[] } } | undefined)
+      ?.data?.preferenceResponses ?? [];
+
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+
+  useEffect(() => {
+    const mine =
+      (myData as { data?: { preferenceResponses?: Preference[] } } | undefined)
+        ?.data?.preferenceResponses ?? [];
+    setSelected(new Set(mine.map((p) => p.preferenceId)));
+  }, [myData]);
+
+  const credentialRequest = {
+    email: userObject?.email,
+    role: userObject?.role,
+    usid: userObject?.usid,
+  };
+
+  // Optimistic, same as settings-preferences.tsx's toggle — each tap is its
+  // own real add/remove call rather than something a "Save" button batches,
+  // so closing the modal (or "Skip for now") never has unsaved work to lose.
+  const toggle = (preferenceId: number) => {
+    const isSelected = selected.has(preferenceId);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (isSelected) next.delete(preferenceId);
+      else next.add(preferenceId);
+      return next;
+    });
+    const revert = () =>
+      setSelected((prev) => {
+        const next = new Set(prev);
+        if (isSelected) next.add(preferenceId);
+        else next.delete(preferenceId);
+        return next;
+      });
+    const onSettled = () =>
+      queryClient.invalidateQueries({ queryKey: ["GetMyPreferences"] });
+    if (isSelected) {
+      removePreferences.mutate(
+        { credentialRequest, preferenceIds: [preferenceId] },
+        { onError: revert, onSettled },
+      );
+    } else {
+      addPreferences.mutate(
+        { credentialRequest, preferenceIds: [preferenceId] },
+        { onError: revert, onSettled },
+      );
+    }
+  };
+
+  return (
+    <div className="col gap20">
+      <div className="col gap6">
+        <span className="display t24">What are you into?</span>
+        <span className="muted t14">
+          Pick topics you enjoy and we'll use them to personalise your feed and recommend creators. You can update these anytime in Settings.
+        </span>
+      </div>
+
+      {isLoading && <div className="muted t14">Loading…</div>}
+
+      {!isLoading && all.length === 0 && (
+        <div className="muted t14">No preferences available yet.</div>
+      )}
+
+      <div className="grid gap10" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))" }}>
+        {all.map((p) => {
+          const on = selected.has(p.preferenceId);
+          return (
+            <button
+              key={p.preferenceId}
+              className="row gap8"
+              style={{
+                padding: "11px 14px",
+                borderRadius: 12,
+                justifyContent: "flex-start",
+                background: on ? "var(--blue-a3)" : "var(--fill)",
+                border: `1.5px solid ${on ? "var(--blue)" : "transparent"}`,
+                fontWeight: on ? 600 : 400,
+                transition: "background .12s, border-color .12s",
+              }}
+              aria-pressed={on}
+              onClick={() => toggle(p.preferenceId)}
+            >
+              {p.imageUrl ? (
+                <img
+                  src={p.imageUrl}
+                  alt=""
+                  width={18}
+                  height={18}
+                  style={{ borderRadius: "50%", objectFit: "cover", flexShrink: 0 }}
+                />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  style={{ width: 18, height: 18, borderRadius: "50%", background: "var(--line2)", flexShrink: 0 }}
+                />
+              )}
+              <span className="t13">{p.preferenceName}</span>
+              {on && <span className="sr-only">(selected)</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      {selected.size > 0 && (
+        <div className="t13 muted" aria-live="polite">
+          {selected.size} interest{selected.size === 1 ? "" : "s"} selected
+        </div>
+      )}
+
+      <div className="row gap10" style={{ justifyContent: "flex-end", flexWrap: "wrap", marginTop: 4 }}>
+        <button className="btn btn-ghost btn-sm" onClick={closeModal}>
+          {selected.size > 0 ? "Done" : "Skip for now"}
+        </button>
       </div>
     </div>
   );

@@ -71,7 +71,8 @@ export interface PayoutReq {
 
 export type ModalKind =
   | "subscribe" | "coins" | "gift" | "ppv" | "tip" | "report"
-  | "compose" | "storyCompose" | "payout" | "paidmsg" | "menu" | "react" | "logout" | "chatinfo";
+  | "compose" | "storyCompose" | "payout" | "paidmsg" | "menu" | "react" | "logout" | "chatinfo"
+  | "preferences";
 
 export interface ModalState {
   t: ModalKind;
