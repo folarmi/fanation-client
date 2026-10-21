@@ -1682,66 +1682,38 @@ interface Preference {
   imageUrl?: string;
 }
 
+// TEMP PREVIEW — this is design's original commit's version, verbatim in
+// layout/copy/styling, swapped back in ONLY so it can be viewed live in the
+// running app (the real catalog is empty right now, so the real version
+// below it has nothing to show). Uses local-only useState instead of the
+// deleted S.preferences/S.setPreferences store fields so it compiles — no
+// save/skip here actually persists anything. Revert to REAL_PreferencesModal
+// once reviewed.
+const PREF_CATS = [
+  { id: "lifestyle",  label: "Lifestyle",    emoji: "🌿" },
+  { id: "fitness",    label: "Fitness",      emoji: "💪" },
+  { id: "travel",     label: "Travel",       emoji: "✈️" },
+  { id: "beauty",     label: "Beauty",       emoji: "💄" },
+  { id: "music",      label: "Music",        emoji: "🎵" },
+  { id: "gaming",     label: "Gaming",       emoji: "🎮" },
+  { id: "comedy",     label: "Comedy",       emoji: "😂" },
+  { id: "art",        label: "Art",          emoji: "🎨" },
+  { id: "tech",       label: "Tech",         emoji: "💻" },
+  { id: "cooking",    label: "Cooking",      emoji: "🍳" },
+  { id: "education",  label: "Education",    emoji: "📚" },
+  { id: "dance",      label: "Dance",        emoji: "💃" },
+  { id: "podcasts",   label: "Podcasts",     emoji: "🎙️" },
+  { id: "live",       label: "Live Streams", emoji: "🔴" },
+  { id: "fashion",    label: "Fashion",      emoji: "👗" },
+  { id: "adult",      label: "Adult",        emoji: "🔞" },
+];
+
 function PreferencesModal() {
-  const queryClient = useQueryClient();
   const closeModal = useAppStore((s) => s.closeModal);
-  const { userObject } = useAppSelector((s: RootState) => s.auth);
-  const { data: allData, isLoading } = useFetchAllPreferences(userObject);
-  const { data: myData } = useFetchMyPreferences(userObject);
-  const addPreferences = useAddPreferences();
-  const removePreferences = useRemovePreferences();
+  const [selected, setSelected] = useState<string[]>([]);
 
-  const all: Preference[] =
-    (allData as { data?: { preferenceResponses?: Preference[] } } | undefined)
-      ?.data?.preferenceResponses ?? [];
-
-  const [selected, setSelected] = useState<Set<number>>(new Set());
-
-  useEffect(() => {
-    const mine =
-      (myData as { data?: { preferenceResponses?: Preference[] } } | undefined)
-        ?.data?.preferenceResponses ?? [];
-    setSelected(new Set(mine.map((p) => p.preferenceId)));
-  }, [myData]);
-
-  const credentialRequest = {
-    email: userObject?.email,
-    role: userObject?.role,
-    usid: userObject?.usid,
-  };
-
-  // Optimistic, same as settings-preferences.tsx's toggle — each tap is its
-  // own real add/remove call rather than something a "Save" button batches,
-  // so closing the modal (or "Skip for now") never has unsaved work to lose.
-  const toggle = (preferenceId: number) => {
-    const isSelected = selected.has(preferenceId);
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (isSelected) next.delete(preferenceId);
-      else next.add(preferenceId);
-      return next;
-    });
-    const revert = () =>
-      setSelected((prev) => {
-        const next = new Set(prev);
-        if (isSelected) next.add(preferenceId);
-        else next.delete(preferenceId);
-        return next;
-      });
-    const onSettled = () =>
-      queryClient.invalidateQueries({ queryKey: ["GetMyPreferences"] });
-    if (isSelected) {
-      removePreferences.mutate(
-        { credentialRequest, preferenceIds: [preferenceId] },
-        { onError: revert, onSettled },
-      );
-    } else {
-      addPreferences.mutate(
-        { credentialRequest, preferenceIds: [preferenceId] },
-        { onError: revert, onSettled },
-      );
-    }
-  };
+  const toggle = (id: string) =>
+    setSelected((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
 
   return (
     <div className="col gap20">
@@ -1752,18 +1724,12 @@ function PreferencesModal() {
         </span>
       </div>
 
-      {isLoading && <div className="muted t14">Loading…</div>}
-
-      {!isLoading && all.length === 0 && (
-        <div className="muted t14">No preferences available yet.</div>
-      )}
-
       <div className="grid gap10" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))" }}>
-        {all.map((p) => {
-          const on = selected.has(p.preferenceId);
+        {PREF_CATS.map((cat) => {
+          const on = selected.includes(cat.id);
           return (
             <button
-              key={p.preferenceId}
+              key={cat.id}
               className="row gap8"
               style={{
                 padding: "11px 14px",
@@ -1775,38 +1741,28 @@ function PreferencesModal() {
                 transition: "background .12s, border-color .12s",
               }}
               aria-pressed={on}
-              onClick={() => toggle(p.preferenceId)}
+              onClick={() => toggle(cat.id)}
             >
-              {p.imageUrl ? (
-                <img
-                  src={p.imageUrl}
-                  alt=""
-                  width={18}
-                  height={18}
-                  style={{ borderRadius: "50%", objectFit: "cover", flexShrink: 0 }}
-                />
-              ) : (
-                <span
-                  aria-hidden="true"
-                  style={{ width: 18, height: 18, borderRadius: "50%", background: "var(--line2)", flexShrink: 0 }}
-                />
-              )}
-              <span className="t13">{p.preferenceName}</span>
+              <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>{cat.emoji}</span>
+              <span className="t13">{cat.label}</span>
               {on && <span className="sr-only">(selected)</span>}
             </button>
           );
         })}
       </div>
 
-      {selected.size > 0 && (
+      {selected.length > 0 && (
         <div className="t13 muted" aria-live="polite">
-          {selected.size} interest{selected.size === 1 ? "" : "s"} selected
+          {selected.length} interest{selected.length === 1 ? "" : "s"} selected
         </div>
       )}
 
       <div className="row gap10" style={{ justifyContent: "flex-end", flexWrap: "wrap", marginTop: 4 }}>
-        <button className="btn btn-ghost btn-sm" onClick={closeModal}>
-          {selected.size > 0 ? "Done" : "Skip for now"}
+        <button className="btn btn-ghost btn-sm" onClick={closeModal}>Skip for now</button>
+        <button className="btn btn-blue btn-sm" onClick={closeModal}>
+          {selected.length > 0
+            ? `Save ${selected.length} interest${selected.length === 1 ? "" : "s"}`
+            : "Continue"}
         </button>
       </div>
     </div>
