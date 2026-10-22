@@ -46,6 +46,7 @@ cleanup:
     - frontend
   script:
     - |
+      docker stop $CONTAINER_NAME
       docker compose -f $COMPOSE_FILE -p $CONTAINER_NAME down
       docker image prune
       echo "cleanup done"
@@ -56,6 +57,5 @@ deploy:
     - frontend
   script:
     - |
-      docker compose -f $COMPOSE_FILE down $CONTAINER_NAME
       docker compose -f $COMPOSE_FILE up $CONTAINER_NAME -d
       echo "deploy completed"
