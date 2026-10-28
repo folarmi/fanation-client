@@ -823,7 +823,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
 import { CREATORS, useAppStore, formatPrice, toUsd } from "@/lib/core";
 import type { Creator, Post } from "@/lib/core";
 import { Avatar, Icon, Photo, Verified, mediaFor, poolFor } from "@/lib/ui";
@@ -833,14 +832,14 @@ import { PostComposer } from "@/components/post-composer";
 import { StoryComposer } from "@/components/story-composer";
 import { useCustomMutation } from "@/hooks/api/use-api";
 import type { FeedPost } from "@/lib/adapters/content";
-import { useAppSelector } from "@/services/hook";
-import type { RootState } from "@/services/store";
-import {
-  useAddPreferences,
-  useFetchAllPreferences,
-  useFetchMyPreferences,
-  useRemovePreferences,
-} from "@/hooks/apiHooks";
+// import { useAppSelector } from "@/services/hook";
+// import type { RootState } from "@/services/store";
+// import {
+//   useAddPreferences,
+//   useFetchAllPreferences,
+//   useFetchMyPreferences,
+//   useRemovePreferences,
+// } from "@/hooks/apiHooks";
 
 const MODAL_LABELS: Record<string, string> = {
   subscribe: "Subscribe",
@@ -1807,11 +1806,11 @@ function ChatInfoModal({ c = CREATORS[0] }: { c?: Creator }) {
 // add, DELETE remove pattern settings-preferences.tsx's real Interests
 // page already proved — this is the onboarding-moment version of the same
 // real catalog, not a second disconnected one.
-interface Preference {
-  preferenceId: number;
-  preferenceName: string;
-  imageUrl?: string;
-}
+// interface Preference {
+//   preferenceId: number;
+//   preferenceName: string;
+//   imageUrl?: string;
+// }
 
 // TEMP PREVIEW — this is design's original commit's version, verbatim in
 // layout/copy/styling, swapped back in ONLY so it can be viewed live in the
