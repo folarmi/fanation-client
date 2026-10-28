@@ -858,7 +858,8 @@ const MODAL_LABELS: Record<string, string> = {
   preferences: "Set your interests",
 };
 
-const FOCUSABLE = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+const FOCUSABLE =
+  'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /** Global modal host — open from anywhere via store.openModal(type, data). */
 export function ModalHost() {
@@ -939,9 +940,15 @@ export function ModalHost() {
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
     if (e.shiftKey) {
-      if (document.activeElement === first) { last.focus(); e.preventDefault(); }
+      if (document.activeElement === first) {
+        last.focus();
+        e.preventDefault();
+      }
     } else {
-      if (document.activeElement === last) { first.focus(); e.preventDefault(); }
+      if (document.activeElement === last) {
+        first.focus();
+        e.preventDefault();
+      }
     }
   };
 
@@ -985,13 +992,32 @@ function SubscribeModal({ c = CREATORS[0] }: { c?: Creator }) {
         Choose your plan
       </div>
       {plans.map((b, i) => (
-        <label key={i} className="row between hair"
-          style={{ padding: "13px 15px", borderRadius: 12, marginBottom: 9, cursor: "pointer", borderColor: sel === i ? "var(--blue-ink)" : "var(--line)", background: sel === i ? "rgba(37,153,246,.07)" : "" }}>
+        <label
+          key={i}
+          className="row between hair"
+          style={{
+            padding: "13px 15px",
+            borderRadius: 12,
+            marginBottom: 9,
+            cursor: "pointer",
+            borderColor: sel === i ? "var(--blue-ink)" : "var(--line)",
+            background: sel === i ? "rgba(37,153,246,.07)" : "",
+          }}
+        >
           <div className="row gap10">
-            <input type="radio" name="subscribe-plan" id={`plan-${i}`} checked={sel === i} onChange={() => setSel(i)} />
+            <input
+              type="radio"
+              name="subscribe-plan"
+              id={`plan-${i}`}
+              checked={sel === i}
+              onChange={() => setSel(i)}
+            />
             <span className="b6">{b[0]}</span>
           </div>
-          <div className="row gap8"><span className="blue b7">{b[1]}</span>{b[2] && <span className="chip-mint">{b[2]}</span>}</div>
+          <div className="row gap8">
+            <span className="blue b7">{b[1]}</span>
+            {b[2] && <span className="chip-mint">{b[2]}</span>}
+          </div>
         </label>
       ))}
       <button
@@ -1012,7 +1038,12 @@ function SubscribeModal({ c = CREATORS[0] }: { c?: Creator }) {
 }
 
 // USD base prices for each pack — currency conversion applied at render time
-const PACK_USD: Array<[number, number]> = [[500, 5], [1200, 10], [2600, 20], [7000, 49]];
+const PACK_USD: Array<[number, number]> = [
+  [500, 5],
+  [1200, 10],
+  [2600, 20],
+  [7000, 49],
+];
 // Coins per USD — scales linearly for custom amounts
 const COINS_PER_USD = 100;
 
@@ -1055,9 +1086,18 @@ function CoinsModal() {
   // Currency symbol for the custom input prefix
   const currencySymbol = (() => {
     try {
-      return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 0 })
-        .formatToParts(0).find((p) => p.type === "currency")?.value ?? currency;
-    } catch { return currency; }
+      return (
+        new Intl.NumberFormat(undefined, {
+          style: "currency",
+          currency,
+          maximumFractionDigits: 0,
+        })
+          .formatToParts(0)
+          .find((p) => p.type === "currency")?.value ?? currency
+      );
+    } catch {
+      return currency;
+    }
   })();
 
   return (
@@ -1074,24 +1114,65 @@ function CoinsModal() {
       </div>
       <div className="grid g2 gap10" style={{ marginBottom: 14 }}>
         {PACK_USD.map(([packCoins, usd], i) => (
-          <button key={i} onClick={() => handlePackSelect(i)} aria-pressed={sel === i} className="card col center gap4"
-            style={{ padding: 16, borderColor: sel === i ? "var(--amber)" : "var(--line)", background: sel === i ? "rgba(252,164,75,.06)" : "" }}>
-            <span className="chip-coin"><Icon n="coin" s={14} />{packCoins.toLocaleString()}</span>
+          <button
+            key={i}
+            onClick={() => handlePackSelect(i)}
+            aria-pressed={sel === i}
+            className="card col center gap4"
+            style={{
+              padding: 16,
+              borderColor: sel === i ? "var(--amber)" : "var(--line)",
+              background: sel === i ? "rgba(252,164,75,.06)" : "",
+            }}
+          >
+            <span className="chip-coin">
+              <Icon n="coin" s={14} />
+              {packCoins.toLocaleString()}
+            </span>
             <span className="b7 t18">{formatPrice(usd, currency)}</span>
           </button>
         ))}
       </div>
 
       {/* Custom amount — input is in local currency */}
-      <div className="card" style={{ padding: "12px 14px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10 }}>
-        <span className="muted t13" style={{ flex: "none" }}>Custom amount</span>
+      <div
+        className="card"
+        style={{
+          padding: "12px 14px",
+          marginBottom: 14,
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+        }}
+      >
+        <span className="muted t13" style={{ flex: "none" }}>
+          Custom amount
+        </span>
         <div className="row gap6 grow" style={{ position: "relative" }}>
-          <span className="muted b6" style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", pointerEvents: "none", fontSize: 13 }}>
+          <span
+            className="muted b6"
+            style={{
+              position: "absolute",
+              left: 10,
+              top: "50%",
+              transform: "translateY(-50%)",
+              pointerEvents: "none",
+              fontSize: 13,
+            }}
+          >
             {currencySymbol}
           </span>
           <input
             className="input"
-            style={{ paddingLeft: currencySymbol.length > 2 ? 48 : currencySymbol.length > 1 ? 36 : 22, flex: 1 }}
+            style={{
+              paddingLeft:
+                currencySymbol.length > 2
+                  ? 48
+                  : currencySymbol.length > 1
+                    ? 36
+                    : 22,
+              flex: 1,
+            }}
             placeholder="0.00"
             inputMode="decimal"
             aria-label={`Custom amount in ${currency}`}
@@ -1101,12 +1182,17 @@ function CoinsModal() {
         </div>
         {customValid && (
           <span className="chip-coin" style={{ flex: "none" }}>
-            <Icon n="coin" s={13} />{customCoins.toLocaleString()}
+            <Icon n="coin" s={13} />
+            {customCoins.toLocaleString()}
           </span>
         )}
       </div>
 
-      <button className="btn btn-coin btn-block" disabled={!canBuy} onClick={handleBuy}>
+      <button
+        className="btn btn-coin btn-block"
+        disabled={!canBuy}
+        onClick={handleBuy}
+      >
         {canBuy
           ? `Pay ${activePack ? formatPrice(activePack[1], currency) : formatPrice(customUsd, currency)} · get ${displayCoins.toLocaleString()} coins`
           : "Select an amount"}
@@ -1139,10 +1225,22 @@ function GiftModal({ c = CREATORS[0] }: { c?: Creator }) {
       </div>
       <div className="grid g4 gap10" style={{ marginBottom: 14 }}>
         {GIFTS.map((g, i) => (
-          <button key={i} onClick={() => setSel(i)} aria-pressed={sel === i} className="card col center gap4"
-            style={{ padding: "14px 4px", borderColor: sel === i ? "var(--amber)" : "var(--line)" }}>
-            <span style={{ fontSize: 22 }} aria-hidden>{g[0]}</span>
-            <span className="chip-coin" style={{ padding: "2px 7px" }}>{g[1]}</span>
+          <button
+            key={i}
+            onClick={() => setSel(i)}
+            aria-pressed={sel === i}
+            className="card col center gap4"
+            style={{
+              padding: "14px 4px",
+              borderColor: sel === i ? "var(--amber)" : "var(--line)",
+            }}
+          >
+            <span style={{ fontSize: 22 }} aria-hidden>
+              {g[0]}
+            </span>
+            <span className="chip-coin" style={{ padding: "2px 7px" }}>
+              {g[1]}
+            </span>
           </button>
         ))}
       </div>
@@ -1231,8 +1329,16 @@ function TipModal({ c = CREATORS[0] }: { c?: Creator }) {
       </div>
       <div className="grid g3 gap10" style={{ marginBottom: 14 }}>
         {TIPS.map((v, i) => (
-          <button key={i} onClick={() => setSel(i)} aria-pressed={sel === i} className="card row center"
-            style={{ padding: "14px 4px", borderColor: sel === i ? "var(--mint)" : "var(--line)" }}>
+          <button
+            key={i}
+            onClick={() => setSel(i)}
+            aria-pressed={sel === i}
+            className="card row center"
+            style={{
+              padding: "14px 4px",
+              borderColor: sel === i ? "var(--mint)" : "var(--line)",
+            }}
+          >
             <span className="b7 t18 mint">${v}</span>
           </button>
         ))}
@@ -1274,7 +1380,8 @@ function ReportModal({ p }: { p: FeedPost }) {
 
   const reportMutation = useCustomMutation({
     endpoint: "profile/report",
-    successMessage: () => "Report submitted — Trust & Safety reviews within 24h",
+    successMessage: () =>
+      "Report submitted — Trust & Safety reviews within 24h",
     onSuccessCallback: () => {
       // Local-only bookkeeping (no confirmed "did I report this" GET
       // endpoint to check instead) — purely drives the post menu's
@@ -1435,12 +1542,36 @@ function PayoutModal() {
   const err = payoutError(n);
   return (
     <>
-      <div className="b7 t20" style={{ marginBottom: 4 }}>Withdraw earnings</div>
-      <div className="muted t13" style={{ marginBottom: 16 }}>Available: $4,280.00 · arrives in 1–3 business days.</div>
-      <label className="label" htmlFor="payout-amount">Amount</label>
-      <div className="row hair" style={{ padding: "0 14px", borderRadius: 14, marginBottom: 6, gap: 6, borderColor: err ? "rgba(243,106,70,.5)" : "var(--line)" }}>
-        <span className="muted t18" aria-hidden="true">$</span>
-        <input id="payout-amount" className="input" aria-label="Withdrawal amount in dollars" style={{ border: "none", background: "none" }} value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^0-9]/g, ""))} />
+      <div className="b7 t20" style={{ marginBottom: 4 }}>
+        Withdraw earnings
+      </div>
+      <div className="muted t13" style={{ marginBottom: 16 }}>
+        Available: $4,280.00 · arrives in 1–3 business days.
+      </div>
+      <label className="label" htmlFor="payout-amount">
+        Amount
+      </label>
+      <div
+        className="row hair"
+        style={{
+          padding: "0 14px",
+          borderRadius: 14,
+          marginBottom: 6,
+          gap: 6,
+          borderColor: err ? "rgba(243,106,70,.5)" : "var(--line)",
+        }}
+      >
+        <span className="muted t18" aria-hidden="true">
+          $
+        </span>
+        <input
+          id="payout-amount"
+          className="input"
+          aria-label="Withdrawal amount in dollars"
+          style={{ border: "none", background: "none" }}
+          value={amt}
+          onChange={(e) => setAmt(e.target.value.replace(/[^0-9]/g, ""))}
+        />
       </div>
       {err && (
         <div className="coral t12" style={{ marginBottom: 10 }}>
@@ -1690,22 +1821,22 @@ interface Preference {
 // save/skip here actually persists anything. Revert to REAL_PreferencesModal
 // once reviewed.
 const PREF_CATS = [
-  { id: "lifestyle",  label: "Lifestyle",    emoji: "🌿" },
-  { id: "fitness",    label: "Fitness",      emoji: "💪" },
-  { id: "travel",     label: "Travel",       emoji: "✈️" },
-  { id: "beauty",     label: "Beauty",       emoji: "💄" },
-  { id: "music",      label: "Music",        emoji: "🎵" },
-  { id: "gaming",     label: "Gaming",       emoji: "🎮" },
-  { id: "comedy",     label: "Comedy",       emoji: "😂" },
-  { id: "art",        label: "Art",          emoji: "🎨" },
-  { id: "tech",       label: "Tech",         emoji: "💻" },
-  { id: "cooking",    label: "Cooking",      emoji: "🍳" },
-  { id: "education",  label: "Education",    emoji: "📚" },
-  { id: "dance",      label: "Dance",        emoji: "💃" },
-  { id: "podcasts",   label: "Podcasts",     emoji: "🎙️" },
-  { id: "live",       label: "Live Streams", emoji: "🔴" },
-  { id: "fashion",    label: "Fashion",      emoji: "👗" },
-  { id: "adult",      label: "Adult",        emoji: "🔞" },
+  { id: "lifestyle", label: "Lifestyle", emoji: "🌿" },
+  { id: "fitness", label: "Fitness", emoji: "💪" },
+  { id: "travel", label: "Travel", emoji: "✈️" },
+  { id: "beauty", label: "Beauty", emoji: "💄" },
+  { id: "music", label: "Music", emoji: "🎵" },
+  { id: "gaming", label: "Gaming", emoji: "🎮" },
+  { id: "comedy", label: "Comedy", emoji: "😂" },
+  { id: "art", label: "Art", emoji: "🎨" },
+  { id: "tech", label: "Tech", emoji: "💻" },
+  { id: "cooking", label: "Cooking", emoji: "🍳" },
+  { id: "education", label: "Education", emoji: "📚" },
+  { id: "dance", label: "Dance", emoji: "💃" },
+  { id: "podcasts", label: "Podcasts", emoji: "🎙️" },
+  { id: "live", label: "Live Streams", emoji: "🔴" },
+  { id: "fashion", label: "Fashion", emoji: "👗" },
+  { id: "adult", label: "Adult", emoji: "🔞" },
 ];
 
 function PreferencesModal() {
@@ -1713,18 +1844,24 @@ function PreferencesModal() {
   const [selected, setSelected] = useState<string[]>([]);
 
   const toggle = (id: string) =>
-    setSelected((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+    setSelected((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
 
   return (
     <div className="col gap20">
       <div className="col gap6">
         <span className="display t24">What are you into?</span>
         <span className="muted t14">
-          Pick topics you enjoy and we'll use them to personalise your feed and recommend creators. You can update these anytime in Settings.
+          Pick topics you enjoy and we'll use them to personalise your feed and
+          recommend creators. You can update these anytime in Settings.
         </span>
       </div>
 
-      <div className="grid gap10" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))" }}>
+      <div
+        className="grid gap10"
+        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))" }}
+      >
         {PREF_CATS.map((cat) => {
           const on = selected.includes(cat.id);
           return (
@@ -1743,7 +1880,9 @@ function PreferencesModal() {
               aria-pressed={on}
               onClick={() => toggle(cat.id)}
             >
-              <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>{cat.emoji}</span>
+              <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>
+                {cat.emoji}
+              </span>
               <span className="t13">{cat.label}</span>
               {on && <span className="sr-only">(selected)</span>}
             </button>
@@ -1757,8 +1896,13 @@ function PreferencesModal() {
         </div>
       )}
 
-      <div className="row gap10" style={{ justifyContent: "flex-end", flexWrap: "wrap", marginTop: 4 }}>
-        <button className="btn btn-ghost btn-sm" onClick={closeModal}>Skip for now</button>
+      <div
+        className="row gap10"
+        style={{ justifyContent: "flex-end", flexWrap: "wrap", marginTop: 4 }}
+      >
+        <button className="btn btn-ghost btn-sm" onClick={closeModal}>
+          Skip for now
+        </button>
         <button className="btn btn-blue btn-sm" onClick={closeModal}>
           {selected.length > 0
             ? `Save ${selected.length} interest${selected.length === 1 ? "" : "s"}`

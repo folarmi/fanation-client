@@ -140,6 +140,20 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
     undefined,
   );
   const notifiedCreatorsRef = useRef<Set<string>>(new Set());
+  // Guards the one-time pre-seed below — without it, every 30s live/hosts
+  // poll (not just the first one after connecting) would mark whoever's
+  // currently live as "already notified," which could just as easily
+  // swallow a real go-live toast that lands between two polls.
+  const initialHostsSyncedRef = useRef(false);
+  // Backstop for the pre-seed above: that approach only works if the
+  // live/hosts REST response resolves before the socket's replay burst
+  // arrives, and nothing actually guarantees that ordering — they're two
+  // independent requests racing each other. This is a hard grace window
+  // instead: no toast fires within GRACE_MS of the live-notify
+  // subscription being established, full stop, regardless of which
+  // request wins. Set once per subscribe, not per message.
+  const subscribedAtRef = useRef(0);
+  const LIVE_NOTIFY_GRACE_MS = 4000;
 
   const { data: getLiveHosts, refetch: refetchLiveHosts } = useGetData({
     url: `live/hosts`,
@@ -208,8 +222,11 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
       const streamStartTime = rawPayload.timestamp || Date.now();
 
       setLiveCreators((prev) => {
+        const withinGrace =
+          subscribedAtRef.current > 0 &&
+          Date.now() - subscribedAtRef.current < LIVE_NOTIFY_GRACE_MS;
         if (!notifiedCreatorsRef.current.has(creatorId)) {
-          toast(`🔴 ${creatorId} is now LIVE!`, "ok");
+          if (!withinGrace) toast(`🔴 ${creatorId} is now LIVE!`, "ok");
           notifiedCreatorsRef.current.add(creatorId);
         }
 
@@ -246,6 +263,8 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
       if (liveNotifySubscriptionRef.current) {
         liveNotifySubscriptionRef.current.unsubscribe();
       }
+
+      subscribedAtRef.current = Date.now();
 
       const topic = "/user/queue/live-notify";
       const sub = subscribe(topic, (message) => {
@@ -311,6 +330,22 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
     const liveHostsData = Array.isArray(liveHostsResponse.data)
       ? liveHostsResponse.data
       : liveHostsResponse.data.content || [];
+
+    // The live-notify socket queue (below) replays a "you're now live"
+    // message for every creator who's ALREADY live the moment a client
+    // subscribes, not just future go-lives — so logging in while N
+    // creators happen to be live fired N toasts, every time, for streams
+    // that had already been running. This first live/hosts response is the
+    // same "who's live right now" snapshot, just arriving over REST instead
+    // of the socket; marking everyone in it as already-notified means that
+    // replay burst gets silently deduped, while a creator who goes live
+    // afterward — not in this snapshot — still toasts normally.
+    if (!initialHostsSyncedRef.current) {
+      initialHostsSyncedRef.current = true;
+      liveHostsData.forEach((host: any) => {
+        if (host?.creatorID) notifiedCreatorsRef.current.add(host.creatorID);
+      });
+    }
 
     setLiveCreators((prev) => {
       const updated = new Map(prev);

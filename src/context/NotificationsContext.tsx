@@ -10,23 +10,27 @@
 // had no id):
 //   { id, type, category, icon, actorUsername, actorName, actorAvatarUrl,
 //     body, entityType, entityId, amount, currency, read, createdAt }
-// This one HAS an id and a `read` flag, which the old shape never did — see
-// the markAsRead note below for what that does and doesn't unlock yet.
+// This one HAS an id and a `read` flag, which the old shape never did.
+//
+// markAsRead/markAllAsRead/unreadCount are now real — PATCH
+// notifications/{id}/read, POST notifications/read-all, GET
+// notifications/unread-count. These weren't in any service's swagger docs
+// as of this writing (checked all five), but an unauthenticated probe of
+// each returned 500, not 404 — the routes exist and are handled, the 500s
+// are just an auth-less request falling over inside the handler, not a
+// missing mapping. Given that, and that these were asked for directly
+// rather than found independently, each mutation still keeps the same
+// optimistic-update-with-rollback shape the rest of this app uses for a
+// freshly-wired endpoint, so a wrong assumption about the response shape
+// degrades to "reverts on error" rather than a silent lie about read state.
 //
 // NEEDS CONFIRMATION before trusting this fully:
-//   1. No mark-as-read ENDPOINT has been confirmed — only the new `read`
-//      field on each item. markAsRead below is local/optimistic only (same
-//      pattern this app already uses for mute/block before a real backend
-//      existed): it updates this session's view immediately, but a refetch
-//      will revert it to whatever the server still has, since nothing is
-//      actually persisted. Wire a real PATCH/PUT call in here the moment
-//      one exists — this is the one place to change it.
-//   2. The list endpoint URL itself (`notifications?email=...`) is
+//   1. The list endpoint URL itself (`notifications?email=...`) is
 //      unconfirmed to have changed alongside the response shape — kept
 //      as-is since nothing said otherwise. Page envelope handled
 //      defensively (flat array per page, or a {content:[...]} wrapper)
 //      since which one this new system uses isn't confirmed either.
-//   3. `onMessageListener` — imported from "@/services/firebase" below. The
+//   2. `onMessageListener` — imported from "@/services/firebase" below. The
 //      old project had this in "@/oauth/firebaseConfig". If this project's
 //      firebase.ts doesn't export it yet, it needs adding there (same shape:
 //      returns a Promise that resolves once per incoming message).
@@ -40,11 +44,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useInfiniteGetData } from "@/hooks/api/use-api";
+import { useQueryClient } from "@tanstack/react-query";
+import { useGetData, useInfiniteGetData } from "@/hooks/api/use-api";
 import { useAppSelector } from "@/services/hook";
 import type { RootState } from "@/services/store";
 import { useAppStore } from "@/lib/core";
 import { onMessageListener } from "@/services/firebase";
+import api from "@/services/axios";
 
 /** Real shape, confirmed from an actual payload. Only "MONETIZATION" and
  *  "NEW_SUBSCRIBER" are confirmed values for category/type — both are kept
@@ -81,8 +87,12 @@ interface NotificationsContextType {
   isFetchingNextPage: boolean;
   fetchNextPage: () => void;
   refetchNotifications: () => void;
-  /** Local/optimistic only — see the file header's note #1. */
   markAsRead: (id: number) => void;
+  markAllAsRead: () => void;
+  isMarkingAllAsRead: boolean;
+  /** -1 until the first real fetch resolves, so callers can tell "unknown
+   *  yet" apart from "confirmed zero" if that distinction ever matters. */
+  unreadCount: number;
 }
 
 const NotificationsContext = createContext<
@@ -96,6 +106,7 @@ export const NotificationsProvider = ({
 }) => {
   const { userObject } = useAppSelector((s: RootState) => s.auth);
   const toast = useAppStore((s) => s.toast);
+  const queryClient = useQueryClient();
 
   const {
     data,
@@ -119,14 +130,78 @@ export const NotificationsProvider = ({
     [data],
   );
 
-  // Local/optimistic read-tracking — see file header note #1. Ids marked
-  // here render as read immediately; a refetch (e.g. a new push arriving)
-  // drops anything the server doesn't also say is read, since there's
-  // nothing real persisted yet.
+  const { data: unreadCountData } = useGetData({
+    url: "notifications/unread-count",
+    queryKey: ["GetUnreadNotificationsCount", userObject?.email],
+    enabled: !!userObject?.email,
+  });
+  // Response shape isn't confirmed (not in any swagger doc — see file
+  // header), so this reads whichever of a bare number or a {count:} /
+  // {unreadCount:} wrapper actually comes back rather than assuming one.
+  const unreadCount = useMemo(() => {
+    const raw = (unreadCountData as { data?: unknown } | undefined)?.data;
+    if (typeof raw === "number") return raw;
+    if (raw && typeof raw === "object") {
+      const obj = raw as Record<string, unknown>;
+      const val = obj.count ?? obj.unreadCount ?? obj.total;
+      if (typeof val === "number") return val;
+    }
+    return -1;
+  }, [unreadCountData]);
+
+  const invalidateUnreadCount = useCallback(
+    () =>
+      queryClient.invalidateQueries({
+        queryKey: ["GetUnreadNotificationsCount"],
+        exact: false,
+      }),
+    [queryClient],
+  );
+
+  // Optimistic read-tracking, now backed by a real PATCH per id. A plain
+  // api.patch call rather than useCustomMutation: markAsRead takes an id
+  // at CALL time (any row, any time) rather than through a bound
+  // component's own props, so there's no single stable endpoint string a
+  // mutation hook's closure could capture — same reason app-store.ts's
+  // block/unblock call the axios instance directly instead of going
+  // through a hook.
   const [locallyRead, setLocallyRead] = useState<Set<number>>(new Set());
-  const markAsRead = useCallback((id: number) => {
-    setLocallyRead((prev) => new Set(prev).add(id));
-  }, []);
+  const markAsRead = useCallback(
+    (id: number) => {
+      if (notifications.find((n) => n.id === id)?.read) return;
+      setLocallyRead((prev) => new Set(prev).add(id));
+      api
+        .patch(`notifications/${id}/read`)
+        .then(invalidateUnreadCount)
+        .catch(() => {
+          setLocallyRead((prev) => {
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
+          toast("Couldn't mark as read — try again", "err");
+        });
+    },
+    [notifications, toast, invalidateUnreadCount],
+  );
+
+  const [isMarkingAllAsRead, setIsMarkingAllAsRead] = useState(false);
+  const markAllAsRead = useCallback(() => {
+    const previouslyRead = new Set(locallyRead);
+    setIsMarkingAllAsRead(true);
+    setLocallyRead(new Set(notifications.map((n) => n.id)));
+    api
+      .post("notifications/read-all")
+      .then(() => {
+        toast("All notifications marked as read", "ok");
+        invalidateUnreadCount();
+      })
+      .catch(() => {
+        setLocallyRead(previouslyRead);
+        toast("Couldn't mark all as read — try again", "err");
+      })
+      .finally(() => setIsMarkingAllAsRead(false));
+  }, [notifications, locallyRead, toast, invalidateUnreadCount]);
 
   const notificationsWithLocalRead = useMemo(
     () =>
@@ -202,6 +277,9 @@ export const NotificationsProvider = ({
         fetchNextPage,
         refetchNotifications: refetch,
         markAsRead,
+        markAllAsRead,
+        isMarkingAllAsRead,
+        unreadCount,
       }}
     >
       {children}

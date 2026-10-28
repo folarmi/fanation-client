@@ -747,6 +747,7 @@ export function PostCard({
 }) {
   const navigate = useNavigate();
   const S = useAppStore();
+  const queryClient = useQueryClient();
   const { userObject } = useAppSelector((s: RootState) => s.auth);
   const post = mapContentToFeedPost(raw, userObject?.email);
   const { react, removeReaction, toggleBookmark, addComment, recordView } =
@@ -758,6 +759,25 @@ export function PostCard({
   const { isSubscribed: isSub } = useSubscriptionStatus(post.handle);
   const isBookmarked = isAlreadyBookmarked ?? post.isBookmarked;
   const isUnlocked = !!S.unlocked[post.id];
+  // The locked-post "Subscribe" button used to open the still-mock
+  // SubscribeModal (S.subscribe — local store only, no real request) via
+  // creatorForModal's legacy adapter. Locking content for real off a real
+  // accessType field and then offering a fake way to unlock it would make
+  // the whole feature decorative, so this calls the real paid-subscribe
+  // endpoint directly instead — same one the (dead, commented-out) FollowBtn
+  // subscribe path and subscriptions.tsx's "Resubscribe" already proved
+  // works, just without a plan picker since there's only ever one real
+  // price (creatorProfile.monthlyFee), not the old mock's fabricated
+  // 3/12-month multipliers.
+  const subscribeMutation = useCustomMutation({
+    endpoint: `subscriptions/subscribe/${post.handle}`,
+    successMessage: () => `Subscribed to @${post.handle}`,
+    onSuccessCallback: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["GetSubscriptionsForViewer"],
+        exact: false,
+      }),
+  });
   // A creator is live if the backend says so (not sent yet) or the mock
   // directory does. NOT byHandle(): its CREATORS[0] fallback would make every
   // real post look live.
@@ -945,11 +965,10 @@ export function PostCard({
               <div className="row gap8">
                 <button
                   className="btn btn-ghost btn-sm"
-                  onClick={() =>
-                    S.openModal("subscribe", creatorForModal(post))
-                  }
+                  disabled={subscribeMutation.isPending}
+                  onClick={() => subscribeMutation.mutate({})}
                 >
-                  Subscribe
+                  {subscribeMutation.isPending ? "Subscribing…" : "Subscribe"}
                 </button>
                 {post.price != null && (
                   <button

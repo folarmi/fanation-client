@@ -114,12 +114,29 @@ export default function NotificationsPage() {
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
+    markAllAsRead,
+    isMarkingAllAsRead,
   } = useNotifications();
+
+  const allRead = notifications.length > 0 && notifications.every((n) => n.read);
 
   return (
     <div className="content" style={{ maxWidth: 680 }}>
       <div className="row between" style={{ marginBottom: 18 }}>
         <h2 className="display t32">Notifications</h2>
+        {notifications.length > 0 && (
+          <button
+            className="btn btn-ghost btn-sm"
+            disabled={allRead || isMarkingAllAsRead}
+            onClick={markAllAsRead}
+          >
+            {isMarkingAllAsRead
+              ? "Marking…"
+              : allRead
+                ? "All read ✓"
+                : "Mark all as read"}
+          </button>
+        )}
       </div>
 
       {isLoading ? (

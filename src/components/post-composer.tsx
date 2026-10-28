@@ -445,6 +445,13 @@ export function PostComposer({
   const [scheduling, setScheduling] = useState(initialScheduling);
   const [eventDate, setEventDate] = useState(""); // "YYYY-MM-DD", local
   const [eventTime, setEventTime] = useState(""); // "HH:mm", local
+  // Real field on CreateContent (accessType: FREE | PAID — confirmed from
+  // content-mgt's swagger docs). PostCard already gates locked content on
+  // this exact field for viewing; this is the write side. No per-post price
+  // or preview-duration field exists on this backend yet — PAID just means
+  // "subscribers only", not a priced PPV unlock, so there's nothing else to
+  // collect here.
+  const [accessType, setAccessType] = useState<"FREE" | "PAID">("FREE");
   const { files, addFiles, removeFile, clear, totalMB } = useFileQueue();
 
   // Meant to run once, on mount — this composer is only ever created fresh
@@ -529,7 +536,12 @@ export function PostComposer({
       scheduledFor = combineDateAndTimeToISO(eventDate, eventTime);
     }
 
-    const base = { message: text.trim(), mentions: mentionIds, scheduledFor };
+    const base = {
+      message: text.trim(),
+      mentions: mentionIds,
+      scheduledFor,
+      accessType,
+    };
     if (files.length === 0) {
       createPost.mutate({ ...base, mediaFiles: [] });
       return;
@@ -668,6 +680,27 @@ export function PostComposer({
           </span>
         </div>
       )}
+
+      <div
+        className="row gap8"
+        style={{ paddingLeft: 52, marginBottom: 2 }}
+        role="radiogroup"
+        aria-label="Who can see this post"
+      >
+        {(["FREE", "PAID"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            className={"tag" + (accessType === t ? " on" : "")}
+            style={{ cursor: "pointer" }}
+            role="radio"
+            aria-checked={accessType === t}
+            onClick={() => setAccessType(t)}
+          >
+            {t === "FREE" ? "Free" : "Subscribers only"}
+          </button>
+        ))}
+      </div>
 
       <div className="row between">
         <PostToolbar
