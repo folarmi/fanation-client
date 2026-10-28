@@ -46,7 +46,7 @@ cleanup:
     - frontend
   script:
     - |
-      docker compose -f $COMPOSE_FILE -p $CONTAINER_NAME down
+      docker compose -f $COMPOSE_FILE down $CONTAINER_NAME
       docker image prune
       echo "cleanup done"
 
