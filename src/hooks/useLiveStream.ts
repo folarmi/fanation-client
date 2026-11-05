@@ -8,6 +8,32 @@
 //   - @/lib/types -> @/utils/types (where live-types.ts lives)
 //   - showInlineToast -> useNotify().error(...), this project's actual
 //     toast wrapper (see useContentInteractions.ts for the same pattern)
+//
+// sendComment/sendReaction real-ified against the mobile app's own
+// Dart StompService (the one other confirmed-working client against this
+// exact backend) — they were only sending {session, message,
+// clientMessageId} / {session, reactionType}. Mobile sends five more
+// fields on comment (sessionId, creatorID, sender, userId, username) and
+// four more on reaction (sessionId, type, creatorID, sender, userId),
+// all identifying who's sending. Whatever the backend does with those on
+// the way to broadcasting to /topic/live/{session}/comment|reaction — an
+// auth check, building the payload it rebroadcasts, anything — a request
+// missing them plausibly never gets broadcast at all, which matches
+// "creator's messages/reactions never reach viewers" exactly: the send
+// call itself doesn't error (sendMessage has no ack), so nothing on the
+// sender's side would ever have surfaced this.
+//
+// Also fixed: the reaction type wire value. Mobile's valid live-reaction
+// set is LIKE/LOVE/DISLIKE/LAUGH — LOL is only an alias it accepts when
+// RECEIVING, never a value it sends. This app's shared ReactionType (from
+// utils/types.ts, used for POST reactions too) has LOL, not LAUGH — a
+// second, independent enum this project defined for live streams
+// specifically (liveStreamingTypes.ts) also says LOL, so this isn't a
+// one-off typo. Translating at the two boundaries here (outgoing
+// LOL->LAUGH, incoming LAUGH/HAHA->LOL) means every UI/state reference
+// to "LOL" elsewhere (studio/live.tsx, LiveStreamPage.tsx) stays correct
+// without being touched, while the wire format matches what the backend
+// actually validates against.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable react-hooks/exhaustive-deps */
@@ -19,11 +45,23 @@ import { parseLiveEvent } from "@/utils/helper";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StompSubscription } from "@stomp/stompjs";
 import { useNotify } from "@/hooks/useNotify";
+import { useFetchProfile } from "@/hooks/apiHooks";
 import {
   LiveComment,
   LiveReaction,
   UseLiveStreamProps,
 } from "@/utils/liveStreamingTypes";
+
+// LIKE/LOVE/DISLIKE pass straight through; only the fourth type's wire
+// name differs from this app's internal "LOL".
+const toWireReactionType = (t: ReactionType): string =>
+  t === "LOL" ? "LAUGH" : t;
+const fromWireReactionType = (raw: unknown): ReactionType => {
+  const s = String(raw ?? "").trim().toUpperCase();
+  if (s === "LAUGH" || s === "HAHA" || s === "LOL") return "LOL";
+  if (s === "LIKE" || s === "LOVE" || s === "DISLIKE") return s;
+  return "LOL";
+};
 
 interface UseLiveStreamPropsExtended extends UseLiveStreamProps {
   onCommentReceived?: (comment: LiveComment) => void;
@@ -40,6 +78,12 @@ export const useLiveStream = ({
 }: UseLiveStreamPropsExtended) => {
   const { userObject } = useAppSelector((state: RootState) => state.auth);
   const notify = useNotify();
+  // username isn't on the Redux userObject (only email/usid/role/...) — the
+  // mobile client sends it on every comment, so it's fetched here the same
+  // way every other "what's my own username" spot in this app does.
+  const { data: myProfile } = useFetchProfile(userObject);
+  const myUsername = (myProfile as { data?: { username?: string } } | undefined)
+    ?.data?.username;
 
   const { client, isConnected, sendMessage } = useWebSocket();
 
@@ -248,7 +292,9 @@ export const useLiveStream = ({
             const reaction: LiveReaction = {
               id: payload.id || Date.now(),
               session: payload.session || sessionId,
-              reactionType: payload.reactionType || payload.type,
+              reactionType: fromWireReactionType(
+                payload.reactionType || payload.type,
+              ),
               user: payload.sender || payload.user,
               userId: payload.userId,
               timestamp: payload.timestamp || Date.now(),
@@ -356,8 +402,13 @@ export const useLiveStream = ({
       try {
         sendMessage("/app/live/comment", {
           session: sessionId,
+          sessionId,
           message: message.trim(),
           clientMessageId,
+          creatorID: userObject?.email,
+          sender: userObject?.email,
+          userId: userObject?.usid,
+          username: myUsername,
         });
         return clientMessageId;
       } catch (error) {
@@ -366,7 +417,7 @@ export const useLiveStream = ({
         return null;
       }
     },
-    [sessionId, isConnected, sendMessage],
+    [sessionId, isConnected, sendMessage, userObject, myUsername],
   );
 
   const sendReaction = useCallback(
@@ -374,9 +425,15 @@ export const useLiveStream = ({
       if (!sessionId || !isConnected) return false;
 
       try {
+        const wireType = toWireReactionType(reactionType);
         sendMessage("/app/live/reaction", {
           session: sessionId,
-          reactionType,
+          sessionId,
+          reactionType: wireType,
+          type: wireType,
+          creatorID: userObject?.email,
+          sender: userObject?.email,
+          userId: userObject?.usid,
         });
         return true;
       } catch (error) {
@@ -385,7 +442,7 @@ export const useLiveStream = ({
         return false;
       }
     },
-    [sessionId, isConnected, sendMessage],
+    [sessionId, isConnected, sendMessage, userObject],
   );
 
   const leaveLiveStream = useCallback(() => {

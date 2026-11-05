@@ -1,130 +1,275 @@
+// src/routes/studio/content.tsx
+//
+// Real-ified from the fully-mocked version (fake composer with its own
+// cap/media/vis/price state, local-only drafts/sched/published arrays,
+// S.addPost). The real PostComposer (same one feed.tsx uses) already has
+// everything this page's fake composer faked — real media upload, the
+// real accessType (Free/Paid) toggle, real scheduling via `scheduledFor`,
+// and now real drafts via `published` — so it's reused here rather than
+// re-implemented a second time.
+//
+// Drafts / Scheduled / Your content are all one real GET contents query
+// each, scoped to this creator. `published` on CreateContent (confirmed
+// from content-mgt's updated swagger) is the real draft/public switch —
+// Drafts and Scheduled are both `published=false`, split client-side on
+// whether `scheduledFor` is set (no `scheduledFor` = draft; a future one =
+// scheduled, same "not yet live" bucket the backend already groups them
+// into). `published=true` is "Your content". So both lists come off the
+// same underlying query, fetched once.
+//
+// Not built: "publish a draft/scheduled post now" or editing one in place.
+// PUT contents/{id} exists but takes the full CreateContent body as a
+// replace, not a partial patch — reconstructing that correctly from a
+// fetched RawContent (media, mentions, poll, etc.) without risking
+// silently dropping a field is more than this pass covers. Removing one
+// (DELETE contents/{id}, a real, simple, non-destructive-to-get-wrong
+// endpoint) is wired instead, for both drafts and scheduled posts.
+
 import { useState } from "react";
-import { fhash, useAppStore } from "@/lib/core";
-import { Icon, Menu, Photo, SIZES, myMediaFor } from "@/lib/ui";
+import { useAppSelector } from "@/services/hook";
+import type { RootState } from "@/services/store";
+import { useFetchProfile } from "@/hooks/apiHooks";
+import { useInfiniteGetData } from "@/hooks/api/use-api";
+import { useCustomMutation } from "@/hooks/api/use-api";
+import { useQueryClient } from "@tanstack/react-query";
+import { Icon } from "@/lib/ui";
+import { PostComposer } from "@/components/post-composer";
+import { PostCard } from "@/components/post-card";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { InfiniteLoader } from "@/components/infinite-loader";
+import type { RawContent } from "@/lib/adapters/content";
+
+function formatScheduledFor(iso?: string) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
 
 export default function ContentStudioPage() {
-  const S = useAppStore();
-  const [vis, setVis] = useState("Subscribers");
-  const [cap, setCap] = useState("");
-  const [mediaOn, setMediaOn] = useState(false);
-  const [price, setPrice] = useState("150");
-  const [drafts, setDrafts] = useState<string[]>(["New drop teaser — copy WIP"]);
-  const [sched, setSched] = useState<Array<[string, string]>>([["Sunset vlog", "Tomorrow · 6pm"], ["Weekly Q&A", "Fri · 8pm"]]);
-  const [published, setPublished] = useState<Array<[string, string, string]>>([
-    ["Behind the scenes", "Public", "842 views"],
-    ["Full photo set", "PPV · 150", "Locked"],
-    ["Workout wk1", "Subscribers", "1.2K views"],
-    ["Q&A replay", "Tier: VIP", "Locked"],
-  ]);
-  const can = cap.trim().length > 0 || mediaOn;
-  const clear = () => { setCap(""); setMediaOn(false); };
-  const publish = () => {
-    if (!can) return;
-    setPublished((x) => [[cap.trim() || "Untitled media post", vis === "Pay-per-view" ? `PPV · ${price}` : vis, "Just now"], ...x]);
-    S.addPost({ text: cap.trim() || "New drop 🔥", media: mediaOn, vis, price: Number(price) || 150 });
-    clear();
+  const queryClient = useQueryClient();
+  const { userObject } = useAppSelector((state: RootState) => state.auth);
+  const { data: myProfile } = useFetchProfile(userObject);
+  const myUsername = (myProfile as { data?: { username?: string } } | undefined)
+    ?.data?.username;
+
+  const [removing, setRemoving] = useState<RawContent | null>(null);
+
+  const invalidateAll = () => {
+    queryClient.invalidateQueries({ queryKey: ["GetStudioUnpublished"], exact: false });
+    queryClient.invalidateQueries({ queryKey: ["GetStudioPublished"], exact: false });
   };
-  const draft = () => {
-    if (!can) return;
-    setDrafts((x) => [cap.trim() || "Untitled draft", ...x]);
-    clear();
-    S.toast("Draft saved");
-  };
-  const schedule = () => {
-    if (!can) { S.toast("Write a caption or attach media first", "err"); return; }
-    setSched((x) => [...x, [cap.trim() || "Media post", "Tomorrow · 9am"]]);
-    clear();
-    S.toast("Scheduled for tomorrow · 9am", "ok");
-  };
+
+  const {
+    data: unpublishedData,
+    isLoading: unpublishedLoading,
+    fetchNextPage: fetchNextUnpublished,
+    hasNextPage: hasMoreUnpublished,
+    isFetchingNextPage: isFetchingUnpublished,
+  } = useInfiniteGetData({
+    url: `contents?creator=${encodeURIComponent(myUsername ?? "")}&published=false&sort=lastModifiedDate,desc`,
+    queryKey: ["GetStudioUnpublished", myUsername ?? ""],
+    enabled: !!myUsername,
+    pageSize: 20,
+  });
+  const unpublished: RawContent[] = (
+    unpublishedData?.pages?.flatMap((page: any) => page?.data?.content ?? []) ??
+    []
+  ).filter((post: RawContent | undefined): post is RawContent => !!post?.publicId);
+
+  const drafts = unpublished.filter((post: any) => !post.scheduledFor);
+  const scheduled = unpublished
+    .filter((post: any) => !!post.scheduledFor)
+    .sort(
+      (a: any, b: any) =>
+        new Date(a.scheduledFor).getTime() - new Date(b.scheduledFor).getTime(),
+    );
+
+  const {
+    data: publishedData,
+    isLoading: publishedLoading,
+    fetchNextPage: fetchNextPublished,
+    hasNextPage: hasMorePublished,
+    isFetchingNextPage: isFetchingPublished,
+  } = useInfiniteGetData({
+    url: `contents?creator=${encodeURIComponent(myUsername ?? "")}&published=true&sort=createdDate,desc`,
+    queryKey: ["GetStudioPublished", myUsername ?? ""],
+    enabled: !!myUsername,
+    pageSize: 20,
+  });
+  const published: RawContent[] = (
+    publishedData?.pages?.flatMap((page: any) => page?.data?.content ?? []) ??
+    []
+  ).filter((post: RawContent | undefined): post is RawContent => !!post?.publicId);
+
+  const removeUnpublished = useCustomMutation({
+    method: "delete",
+    endpoint: `contents/${removing?.publicId}`,
+    successMessage: () =>
+      (removing as any)?.scheduledFor ? "Removed from schedule" : "Draft deleted",
+    onSuccessCallback: () => {
+      invalidateAll();
+      setRemoving(null);
+    },
+  });
+
   return (
     <div className="content">
       <h1 className="display t32" style={{ marginBottom: 18 }}>Content studio</h1>
       <div className="grid gmain-14 gap16">
-        <div className="card" style={{ padding: 18 }}>
-          <div className="b7" style={{ marginBottom: 12 }}>New post</div>
-          <textarea className="input" rows={3} maxLength={500} placeholder="Write a caption…" value={cap}
-            onChange={(e) => setCap(e.target.value)} style={{ resize: "none", marginBottom: 4 }} />
-          <div className="row between muted2 t12" style={{ marginBottom: 8 }}><span /><span>{cap.length}/500</span></div>
-          <div onClick={() => setMediaOn((v) => !v)}
-            style={{ border: `1px dashed ${mediaOn ? "var(--mint-ink)" : "var(--line2)"}`, borderRadius: 14, marginBottom: 14, cursor: "pointer", height: mediaOn ? 110 : undefined, position: "relative", overflow: "hidden", padding: mediaOn ? 0 : 20 }}>
-            {mediaOn ? (
-              <>
-                <Photo sizes={SIZES.feedCard} src={myMediaFor(0)} seed="studioMedia" />
-                <span className="chip-mint onart" style={{ position: "absolute", top: 8, left: 8, zIndex: 1 }}><Icon n="check" s={12} />Media attached</span>
-              </>
-            ) : (
-              <div className="row center gap8 muted"><Icon n="upload" s={18} />Drag media or click to upload</div>
-            )}
-          </div>
-          <label className="label">Who can see this</label>
-          <div className="row gap8 wrap" style={{ marginBottom: 14 }}>
-            {["Public", "Subscribers", "Tier: VIP", "Pay-per-view"].map((v) => (
-              <span key={v} className={"tag" + (vis === v ? " on" : "")} style={{ cursor: "pointer" }} onClick={() => setVis(v)}>{v}</span>
-            ))}
-          </div>
-          {vis === "Pay-per-view" && (
-            <div className="row hair gap8" style={{ padding: "0 14px", borderRadius: 14, marginBottom: 14 }}>
-              <Icon n="coin" s={16} c="var(--amber-ink)" />
-              <input className="input" style={{ border: "none", background: "none" }} value={price} onChange={(e) => setPrice(e.target.value.replace(/[^0-9]/g, ""))} />
-              <span className="muted t13">coins to unlock</span>
-            </div>
-          )}
-          <div className="row gap16 muted" style={{ marginBottom: 14 }}>
-            <button className="row gap6 t13 muted" onClick={schedule}><Icon n="cal" s={16} />Schedule</button>
-            <button className="row gap6 t13 muted" onClick={() => S.toast("Add polls from the Create button — option fields included")}><Icon n="chart" s={16} />Poll</button>
-          </div>
-          <div className="row gap10">
-            <button className="btn btn-ghost btn-sm" disabled={!can} onClick={draft}>Save draft</button>
-            <button className="btn btn-blue grow" disabled={!can} onClick={publish}>Publish</button>
-          </div>
-          {!can && <div className="muted2 t12" style={{ marginTop: 8 }}>Caption or media required to publish.</div>}
-        </div>
+        <PostComposer
+          onClose={() => {}}
+          onPosted={invalidateAll}
+          allowDraft
+          framed
+        />
         <div className="col gap16">
           <div className="card" style={{ padding: 18 }}>
-            <div className="b7" style={{ marginBottom: 12 }}>Scheduled · {sched.length}</div>
-            {sched.map((s, i) => (
-              <div key={i} className="row gap12" style={{ padding: "9px 0" }}>
-                <div className="feature-ic" style={{ width: 36, height: 36, background: "var(--fill)" }}><Icon n="cal" s={16} c="var(--muted)" /></div>
-                <div className="grow"><div className="b6 t14">{s[0]}</div><div className="muted t12">{s[1]}</div></div>
-                <Menu items={[
-                  { ic: "upload", t: "Publish now", fn: () => { setSched((x) => x.filter((_, j) => j !== i)); setPublished((p) => [[s[0], "Subscribers", "Just now"], ...p]); S.toast("Published now", "ok"); } },
-                  { ic: "x", t: "Remove", danger: true, fn: () => { setSched((x) => x.filter((_, j) => j !== i)); S.toast("Removed from schedule"); } },
-                ]} />
+            <div className="b7" style={{ marginBottom: 12 }}>
+              Drafts · {drafts.length}
+            </div>
+            {unpublishedLoading && (
+              <div className="muted t13">Loading…</div>
+            )}
+            {!unpublishedLoading && drafts.length === 0 && (
+              <div className="muted t13">Nothing saved.</div>
+            )}
+            {drafts.map((post: any) => (
+              <div
+                key={post.publicId}
+                className="row gap12"
+                style={{ padding: "9px 0" }}
+              >
+                <div
+                  className="feature-ic"
+                  style={{ width: 36, height: 36, background: "var(--fill)" }}
+                >
+                  <Icon n="upload" s={16} c="var(--muted)" />
+                </div>
+                <div
+                  className="grow b6 t14"
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {post.message?.trim() || "Untitled draft"}
+                </div>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  aria-label="Delete draft"
+                  onClick={() => setRemoving(post)}
+                >
+                  <Icon n="x" s={14} />
+                </button>
               </div>
             ))}
-            {sched.length === 0 && <div className="muted t13">Nothing scheduled.</div>}
           </div>
           <div className="card" style={{ padding: 18 }}>
-            <div className="b7" style={{ marginBottom: 12 }}>Drafts · {drafts.length}</div>
-            {drafts.map((d, i) => (
-              <div key={i} className="row gap12" style={{ padding: "9px 0" }}>
-                <div className="feature-ic" style={{ width: 36, height: 36, background: "var(--fill)" }}><Icon n="upload" s={16} c="var(--muted)" /></div>
-                <div className="grow b6 t14">{d}</div>
-                <button className="btn btn-ghost btn-sm" onClick={() => { setCap(d); setDrafts((x) => x.filter((_, j) => j !== i)); S.toast("Draft loaded into the editor"); }}>Edit</button>
+            <div className="b7" style={{ marginBottom: 12 }}>
+              Scheduled · {scheduled.length}
+            </div>
+            {unpublishedLoading && (
+              <div className="muted t13">Loading…</div>
+            )}
+            {!unpublishedLoading && scheduled.length === 0 && (
+              <div className="muted t13">Nothing scheduled.</div>
+            )}
+            {scheduled.map((post: any) => (
+              <div
+                key={post.publicId}
+                className="row gap12"
+                style={{ padding: "9px 0" }}
+              >
+                <div
+                  className="feature-ic"
+                  style={{ width: 36, height: 36, background: "var(--fill)" }}
+                >
+                  <Icon n="cal" s={16} c="var(--muted)" />
+                </div>
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <div
+                    className="b6 t14"
+                    style={{
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {post.message || "Untitled post"}
+                  </div>
+                  <div className="muted t12">
+                    {formatScheduledFor(post.scheduledFor) || "Scheduled"}
+                  </div>
+                </div>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  aria-label="Remove from schedule"
+                  onClick={() => setRemoving(post)}
+                >
+                  <Icon n="x" s={14} />
+                </button>
               </div>
             ))}
+            <InfiniteLoader
+              onLoadMore={fetchNextUnpublished}
+              hasMore={hasMoreUnpublished}
+              isLoading={isFetchingUnpublished}
+            />
           </div>
         </div>
       </div>
-      <div className="b7" style={{ margin: "22px 0 14px" }}>Your content · {published.length}</div>
-      <div className="grid g4 gap16">
-        {published.map((c, i) => (
-          <div key={i} className="card" style={{ padding: 0, overflow: "hidden" }}>
-            {/* Keyed off the caption, not the row index — publishing unshifts a
-                new card onto the front, and index-keyed pictures would shuffle
-                every existing thumbnail down one. */}
-            <div style={{ height: 118, position: "relative", overflow: "hidden" }}>
-              <Photo sizes={SIZES.g4} src={myMediaFor(fhash(c[0]))} seed={`pub${i}${c[0]}`} />
-              <div className="tag onart" style={{ position: "absolute", top: 10, left: 10, fontSize: 11, zIndex: 1 }}>{c[1]}</div>
-              {c[2] === "Just now" && <span className="chip-mint onart" style={{ position: "absolute", top: 10, right: 10, padding: "2px 7px", zIndex: 1 }}>New</span>}
-            </div>
-            <div style={{ padding: 12 }}>
-              <div className="b6 t14" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c[0]}</div>
-              <div className="muted t12" style={{ marginTop: 4 }}>{c[2]}</div>
+
+      <div className="b7" style={{ margin: "22px 0 14px" }}>
+        Your content · {published.length}
+      </div>
+      <div className="col gap16" style={{ maxWidth: 640 }}>
+        {publishedLoading && (
+          <div className="card row center" style={{ padding: 48 }}>
+            <span className="muted t13">Loading…</span>
+          </div>
+        )}
+        {!publishedLoading && published.length === 0 && (
+          <div
+            className="card col center gap8"
+            style={{ padding: 48, textAlign: "center" }}
+          >
+            <div className="b7">Nothing published yet</div>
+            <div className="muted t13">
+              Posts you publish will show up here.
             </div>
           </div>
+        )}
+        {published.map((post) => (
+          <PostCard key={post.publicId} raw={post} />
         ))}
+        <InfiniteLoader
+          onLoadMore={fetchNextPublished}
+          hasMore={hasMorePublished}
+          isLoading={isFetchingPublished}
+        />
       </div>
+
+      {removing && (
+        <ConfirmDialog
+          title={
+            (removing as any)?.scheduledFor
+              ? "Remove scheduled post"
+              : "Delete draft"
+          }
+          message="This can't be undone."
+          confirmLabel={removeUnpublished.isPending ? "Removing…" : "Remove"}
+          isPending={removeUnpublished.isPending}
+          onConfirm={() => removeUnpublished.mutate({})}
+          onCancel={() => setRemoving(null)}
+        />
+      )}
     </div>
   );
 }

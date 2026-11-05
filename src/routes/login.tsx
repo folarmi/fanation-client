@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 // import { useDispatch } from "react-redux";
 import { useNavigate } from "react-router-dom";
@@ -20,6 +20,7 @@ import {
 } from "@/utils/helper";
 import { showErrorToast } from "@/utils/toastUtils";
 import { useSignIn } from "@/hooks/auth/useSignIn";
+import { useVerifyTwoFactor } from "@/hooks/auth/useVerifyTwoFactor";
 import { useDeviceMetadata } from "@/hooks/auth/use-device-metadata";
 import { getFCMToken } from "@/services/firebase";
 
@@ -47,6 +48,17 @@ export default function Login() {
   const [location, setLocation] = useState<string>("");
   const [, setError] = useState<string | null>(null);
 
+  // Set when auth/login comes back with mfaEnabled: true — gates the app
+  // behind a second "enter your authenticator code" step. Holds the email
+  // the code modal is open for (also doubles as its open/closed flag);
+  // `null` means closed.
+  const [mfaEmail, setMfaEmail] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  // The exact deviceMeta sent with the login attempt that triggered the MFA
+  // gate — reused for the verification call, since TwoFAVerificationRequest
+  // requires one too and it should describe the same device/session.
+  const lastDeviceMetaRef = useRef<Record<string, unknown> | null>(null);
+
   const { control, handleSubmit, getValues, register } =
     useForm<LoginFormValues>({
       mode: "onBlur",
@@ -60,7 +72,13 @@ export default function Login() {
   const signInMutation = useSignIn({
     setNotVerifiedError,
     endpoint: "auth/login",
+    onMfaRequired: ({ email }) => {
+      setMfaEmail(email || getValues("email"));
+      setMfaCode("");
+    },
   });
+
+  const verifyTwoFactor = useVerifyTwoFactor();
 
   // const dispatch = useDispatch();
   // const setAuthed = useAppStore((state) => state.setAuthed);
@@ -131,20 +149,34 @@ export default function Login() {
       // Don't block login if FCM token fails
     }
 
+    const deviceMeta = {
+      deviceOS: getDeviceOS(),
+      deviceIP: ip,
+      location: location,
+      platform: platform,
+      browser: browser,
+      firebaseClientToken: fcmToken,
+    };
+    lastDeviceMetaRef.current = deviceMeta;
+
     const formValues = {
       email: data.email,
       password: data.password,
-      deviceMeta: {
-        deviceOS: getDeviceOS(),
-        deviceIP: ip,
-        location: location,
-        platform: platform,
-        browser: browser,
-        firebaseClientToken: fcmToken,
-      },
+      deviceMeta,
     };
 
     signInMutation?.mutate(formValues);
+  };
+
+  const submitMfaCode = () => {
+    if (!mfaEmail || mfaCode.trim().length < 6 || verifyTwoFactor.isPending) {
+      return;
+    }
+    verifyTwoFactor.mutate({
+      code: mfaCode,
+      email: mfaEmail,
+      deviceMeta: lastDeviceMetaRef.current,
+    });
   };
 
   const resendVerificationEmail = () => {
@@ -326,6 +358,68 @@ export default function Login() {
         title="Your audience. Your terms."
         sub="Subscriptions, pay-per-view drops, live gifting and coins — one account, one payout, same day. Creators on Fanation keep the relationship and the revenue."
       />
+
+      {mfaEmail && (
+        <div
+          className="overlay"
+          onClick={() => {
+            setMfaEmail(null);
+            setMfaCode("");
+          }}
+        >
+          <div
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Two-factor authentication"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="col gap16">
+              <div>
+                <div className="display" style={{ fontSize: 22, marginBottom: 6 }}>
+                  Enter your 2FA code
+                </div>
+                <div className="muted t13" style={{ lineHeight: 1.5 }}>
+                  Enter the 6-digit code from your authenticator app to finish
+                  signing in to {mfaEmail}.
+                </div>
+              </div>
+
+              <input
+                className="input"
+                placeholder="Input code"
+                value={mfaCode}
+                maxLength={6}
+                autoFocus
+                onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ""))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") submitMfaCode();
+                }}
+              />
+
+              <button
+                type="button"
+                className="btn btn-blue btn-block"
+                disabled={mfaCode.trim().length < 6 || verifyTwoFactor.isPending}
+                onClick={submitMfaCode}
+              >
+                {verifyTwoFactor.isPending ? "Verifying…" : "Verify"}
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-ghost btn-block"
+                onClick={() => {
+                  setMfaEmail(null);
+                  setMfaCode("");
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

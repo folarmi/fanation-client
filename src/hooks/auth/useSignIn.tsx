@@ -12,6 +12,13 @@ interface UseSignInProps {
   setNotVerifiedError: (value: boolean) => void;
   setErrorMessage?: (value: string | null) => void;
   endpoint: string;
+  /** Opt-in: called instead of erroring out when the login response says
+   *  `mfaEnabled: true` with no access token yet — this account needs a
+   *  second step (a TOTP code) before login actually completes. Only
+   *  login.tsx wires this; other callers of this hook (verify-email,
+   *  signup) keep their old behavior untouched since a brand-new account
+   *  can't already have MFA turned on. */
+  onMfaRequired?: (info: { email?: string }) => void;
 }
 
 interface AuthUserObject {
@@ -31,10 +38,66 @@ function getAuthErrorMessage(error: any): string {
   );
 }
 
+/** Shared by a normal login success and by the post-2FA-code verification
+ *  success (`auth/set-twofa/verification` returns the same LoginResponse
+ *  shape) — both land the person in the app the same way. */
+export function finishLogin(
+  responseData: any,
+  helpers: {
+    dispatch: ReturnType<typeof useDispatch>;
+    navigate: ReturnType<typeof useNavigate>;
+    setAuthed: (v: boolean) => void;
+  },
+): boolean {
+  const accessToken =
+    responseData?.accessToken ??
+    responseData?.access_token ??
+    responseData?.token;
+
+  if (!accessToken) {
+    console.error("❌ [finishLogin] Access token missing:", responseData);
+    showErrorToast(
+      "Login completed, but the server did not return an access token.",
+    );
+    return false;
+  }
+
+  const refreshToken =
+    responseData?.refreshToken ?? responseData?.refresh_token;
+
+  const returnedUser =
+    responseData?.user ?? responseData?.userObject ?? responseData;
+
+  const userObject: AuthUserObject = {
+    ...returnedUser,
+    email: returnedUser?.email ?? responseData?.email,
+    role: returnedUser?.role ?? responseData?.role,
+    usid:
+      returnedUser?.usid ??
+      returnedUser?.userId ??
+      returnedUser?.fanfam ??
+      responseData?.usid ??
+      responseData?.userId ??
+      responseData?.fanfam,
+  };
+
+  localStorage.setItem("token", accessToken);
+  if (refreshToken) {
+    localStorage.setItem("refreshToken", refreshToken);
+  }
+  localStorage.setItem("userObject", JSON.stringify(userObject));
+
+  helpers.dispatch(updateUserObject(userObject));
+  helpers.setAuthed(true);
+  window.dispatchEvent(new Event("auth-complete"));
+  return true;
+}
+
 export const useSignIn = ({
   setNotVerifiedError,
   setErrorMessage,
   endpoint,
+  onMfaRequired,
 }: UseSignInProps) => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -50,8 +113,14 @@ export const useSignIn = ({
     endpoint,
     method: "post",
 
-    successMessage: (data) =>
-      data?.message || data?.data?.message || "Login successful",
+    successMessage: (data) => {
+      // Skip the toast when this response is actually the MFA gate, not a
+      // completed login — "Login successful" would be misleading right
+      // before the code prompt shows up.
+      const responseData = data?.data?.data ?? data?.data ?? data;
+      if (responseData?.mfaEnabled && onMfaRequired) return null;
+      return data?.message || data?.data?.message || "Login successful";
+    },
 
     errorMessage: (error) => getAuthErrorMessage(error),
 
@@ -68,60 +137,16 @@ export const useSignIn = ({
        */
       const responseData = data?.data?.data ?? data?.data ?? data;
 
-      const accessToken =
-        responseData?.accessToken ??
-        responseData?.access_token ??
-        responseData?.token;
-
-      const refreshToken =
-        responseData?.refreshToken ?? responseData?.refresh_token;
-
-      if (!accessToken) {
-        console.error("❌ [useSignIn] Access token missing:", data);
-
-        showErrorToast(
-          "Login completed, but the server did not return an access token.",
-        );
-
+      // mfaEnabled accounts don't get a usable session from /login alone —
+      // checked before the accessToken check (not after) so a backend quirk
+      // that happens to also return a token can't skip the code prompt.
+      if (responseData?.mfaEnabled && onMfaRequired) {
+        onMfaRequired({ email: responseData?.email });
         return;
       }
 
-      const returnedUser =
-        responseData?.user ?? responseData?.userObject ?? responseData;
-
-      const userObject: AuthUserObject = {
-        ...returnedUser,
-
-        email: returnedUser?.email ?? responseData?.email,
-
-        role: returnedUser?.role ?? responseData?.role,
-
-        usid:
-          returnedUser?.usid ??
-          returnedUser?.userId ??
-          returnedUser?.fanfam ??
-          responseData?.usid ??
-          responseData?.userId ??
-          responseData?.fanfam,
-      };
-
-      localStorage.setItem("token", accessToken);
-
-      if (refreshToken) {
-        localStorage.setItem("refreshToken", refreshToken);
-      }
-
-      localStorage.setItem("userObject", JSON.stringify(userObject));
-
-      dispatch(updateUserObject(userObject));
-
-      /*
-       * Required while the new AppLayout is still using
-       * Zustand for its mocked authentication guard.
-       */
-      setAuthed(true);
-
-      window.dispatchEvent(new Event("auth-complete"));
+      const ok = finishLogin(responseData, { dispatch, navigate, setAuthed });
+      if (!ok) return;
 
       // Your router has /feed, not /dashboard.
       navigate("/feed", {

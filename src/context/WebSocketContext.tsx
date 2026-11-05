@@ -38,6 +38,7 @@ import { useAppSelector } from "@/services/hook";
 import type { RootState } from "@/services/store";
 import { useAppStore } from "@/lib/core";
 import { useGetData } from "@/hooks/api/use-api";
+import { useFetchProfile } from "@/hooks/apiHooks";
 import { useStompClient } from "@/hooks/useStompClient";
 import type { StompSubscription } from "@stomp/stompjs";
 import {
@@ -68,6 +69,13 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
   const { userObject } = useAppSelector((state: RootState) => state.auth);
   const toast = useAppStore((s) => s.toast);
   const hydrateBlocked = useAppStore((s) => s.hydrateBlocked);
+  // Same query _shell.tsx already fires at the app root — react-query
+  // dedupes on the shared ["viewProfile", email, usid] key, so this isn't
+  // a second request, just getting username into scope for the heartbeat
+  // below.
+  const { data: myProfile } = useFetchProfile(userObject);
+  const myUsername = (myProfile as { data?: { username?: string } } | undefined)
+    ?.data?.username;
 
   // S.blocked is in-memory-only (no persist middleware) — without this, a
   // real block made via the backend would silently stop being enforced on
@@ -318,10 +326,20 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
   useEffect(() => {
     if (!isConnected) return;
     const interval = setInterval(() => {
-      sendMessage("/app/active/heartbeat", {});
+      // Was an empty body — mobile's heartbeat carries real identity
+      // fields (userId/email/username), same gap as the comment/reaction
+      // payloads in useLiveStream.ts.
+      sendMessage("/app/active/heartbeat", {
+        userId: userObject?.usid,
+        email: userObject?.email,
+        username: myUsername,
+      });
     }, 55000);
     return () => clearInterval(interval);
-  }, [isConnected, sendMessage]);
+    // userObject/myUsername included so a username that resolves after the
+    // socket's already connected doesn't get stuck undefined in a stale
+    // interval closure for the rest of the session.
+  }, [isConnected, sendMessage, userObject, myUsername]);
 
   useEffect(() => {
     const liveHostsResponse = getLiveHosts as any;

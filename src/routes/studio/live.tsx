@@ -340,26 +340,26 @@
 // intermittent "camera in use" errors), STOMP go-live/end-live/comment/
 // reaction over useWebSocket()/useLiveStream(), and the heartbeat keep-alive.
 //
-// ⚠️ BIGGEST UNCONFIRMED ASSUMPTION IN THIS FILE — read before testing:
-// Every "who's live" / "who said this" signal in the real backend has to
-// agree on ONE identity string per creator (the `creatorId` sent on
-// /app/live/go, matched against live/hosts' `creatorID`, matched against
-// whatever the viewer page looks up). The old project's own code was
-// internally inconsistent about which field that was — it decoded the URL's
-// creatorId as an email ("contains @ symbol"), but sent
-// `profileData?.data?.username` on /app/live/go, and used `userObject?.usid`
-// as the creatorId passed into useLiveStream for the host. Real payload
-// captures DID confirm comment/reaction senders are identified by email.
-// Given that, this file standardizes on userObject?.email as creatorId
-// everywhere (go-live send, useLiveStream's creatorId, removeCreatorFromLive).
-// If your backend actually keys live/hosts and live-notify by username or
-// usid instead, change the one constant below (HOST_CREATOR_ID) — everything
-// else reads from it.
+// RESOLVED — was the biggest unconfirmed assumption in this file: the old
+// project's code was internally inconsistent about what identity string
+// /app/live/go's creatorId should be (it decoded URL creatorIds as email,
+// but sent `profileData?.data?.username` on go-live specifically, and used
+// `userObject?.usid` for useLiveStream's host-side creatorId). This file
+// used to standardize everything on email, since that was confirmed for
+// comment/reaction senders and nothing else was confirmed either way.
 //
-// Also dropped from the old mock, since there's no real backend equivalent
-// on the live-chat socket (only LIKE/LOVE/DISLIKE/LOL reactions exist there):
-// the fake gifts/coins counter and the fire-gradient GiftLine chat styling.
-// Audience reactions now show instead, via the real ReactionCounter.
+// The mobile app's own StompService — the other confirmed-working client
+// against this exact backend — settles it: /app/live/go sends the HOST'S
+// USERNAME (`me?.username`), not email. Every other live message
+// (join/leave/end/comment/reaction) uses email, matching what this file
+// already had. HOST_CREATOR_ID (email, used for live/hosts map lookups —
+// removeCreatorFromLive, useLiveStream's host-side creatorId — and for
+// /app/live/end, where mobile also sends email) is unchanged; only the
+// go-live send itself now uses HOST_USERNAME.
+//
+// Also: mobile's reaction types are LIKE/LOVE/DISLIKE/LAUGH, not LOL —
+// useLiveStream.ts now translates at the socket boundary, so nothing here
+// needed to change for that part.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "@/lib/core";
@@ -367,6 +367,7 @@ import { Icon } from "@/lib/ui";
 import { useAppSelector } from "@/services/hook";
 import type { RootState } from "@/services/store";
 import { useGetData } from "@/hooks/api/use-api";
+import { useFetchProfile } from "@/hooks/apiHooks";
 import { useWebSocket } from "@/context/WebSocketContext";
 import { useLiveStream } from "@/hooks/useLiveStream";
 import { useNotify } from "@/hooks/useNotify";
@@ -400,6 +401,10 @@ export default function GoLivePage() {
   // See the file-header note — change this one line if your backend keys
   // creators by username/usid instead of email.
   const HOST_CREATOR_ID = userObject?.email;
+  // Only /app/live/go needs this — see file header.
+  const { data: myProfile } = useFetchProfile(userObject);
+  const HOST_USERNAME = (myProfile as { data?: { username?: string } } | undefined)
+    ?.data?.username;
 
   const { isConnected, sendMessage, removeCreatorFromLive, refetchLiveHosts } =
     useWebSocket();
@@ -685,7 +690,7 @@ export default function GoLivePage() {
       console.log("[go-live] publishing on session:", channelName);
 
       sendMessage("/app/live/go", {
-        creatorId: HOST_CREATOR_ID,
+        creatorId: HOST_USERNAME,
         session: channelName,
       });
       S.toast("You're live!", "ok");
@@ -703,7 +708,9 @@ export default function GoLivePage() {
     try {
       sendMessage("/app/live/end", {
         session: channelName,
+        sessionId: channelName,
         creatorId: HOST_CREATOR_ID,
+        creatorID: HOST_CREATOR_ID,
       });
     } catch (e) {
       console.error("Error sending end signal", e);

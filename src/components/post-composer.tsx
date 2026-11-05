@@ -414,18 +414,30 @@ import { MentionDropdown } from "@/components/mention-dropdown";
 export function PostComposer({
   onClose,
   onPosted,
+  allowDraft,
   initialMode = "post",
   initialScheduling = false,
   initialFiles,
+  initialText,
   framed = true,
 }: {
   onClose: () => void;
   onPosted?: () => void;
+  /** Opt-in: shows a "Save draft" button alongside Cancel/Post. Real now —
+   *  CreateContent got a `published` field (confirmed from content-mgt's
+   *  updated swagger), so a draft is just a normal POST contents with
+   *  `published: false` and no `scheduledFor`, same as any other post. No
+   *  local-only state needed on this end; the caller re-fetches its own
+   *  drafts list from `GET contents?published=false` the same way it does
+   *  everything else. */
+  allowDraft?: boolean;
   initialMode?: "post" | "poll";
   /** Open with "schedule for later" already switched on. */
   initialScheduling?: boolean;
   /** Files already picked before this composer existed — see the note above. */
   initialFiles?: File[];
+  /** Pre-fills the caption — e.g. reopening a saved draft. */
+  initialText?: string;
   /** false inside a container that already supplies the card chrome (e.g. a
    *  modal) — see the note above. Defaults to true. */
   framed?: boolean;
@@ -439,7 +451,7 @@ export function PostComposer({
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [mode, setMode] = useState<"post" | "poll">(initialMode);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText ?? "");
   const [recorderOpen, setRecorderOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [scheduling, setScheduling] = useState(initialScheduling);
@@ -453,6 +465,10 @@ export function PostComposer({
   // collect here.
   const [accessType, setAccessType] = useState<"FREE" | "PAID">("FREE");
   const { files, addFiles, removeFile, clear, totalMB } = useFileQueue();
+  // Set synchronously right before a draft mutate() call and read back in
+  // the mutation's own callbacks — a ref rather than state so there's no
+  // render lag between "this submit is a draft" and the request landing.
+  const draftSubmitRef = useRef(false);
 
   // Meant to run once, on mount — this composer is only ever created fresh
   // (the feed unmounts it entirely by rendering the compact card again), so
@@ -506,7 +522,11 @@ export function PostComposer({
       onClose();
     },
     successMessage: () =>
-      scheduling ? "Post scheduled" : "Post added successfully",
+      draftSubmitRef.current
+        ? "Saved as draft"
+        : scheduling
+          ? "Post scheduled"
+          : "Post added successfully",
     onError: (err: any) =>
       notify.error(err?.response?.data?.message || "An error occurred"),
   });
@@ -516,7 +536,8 @@ export function PostComposer({
   const canPost =
     (text.trim().length > 0 || files.length > 0) && scheduleReady && !busy;
 
-  const submit = async () => {
+  const submit = async (opts?: { asDraft?: boolean }) => {
+    const asDraft = !!opts?.asDraft;
     if (!text.trim() && files.length === 0) {
       notify.error("Post message or media is required");
       return;
@@ -524,7 +545,7 @@ export function PostComposer({
     if (busy) return;
 
     let scheduledFor: string | null = null;
-    if (scheduling) {
+    if (scheduling && !asDraft) {
       if (!eventDate || !eventTime) {
         notify.error("Pick a date and time for your scheduled post");
         return;
@@ -536,11 +557,19 @@ export function PostComposer({
       scheduledFor = combineDateAndTimeToISO(eventDate, eventTime);
     }
 
+    draftSubmitRef.current = asDraft;
+
     const base = {
       message: text.trim(),
       mentions: mentionIds,
       scheduledFor,
       accessType,
+      // Real field on CreateContent. A draft is published:false with no
+      // scheduledFor; a scheduled post is published:false WITH one (the
+      // backend presumably flips it true once that time arrives, matching
+      // how `GET contents?published=` already splits scheduled from live);
+      // a normal post is published:true right away.
+      published: asDraft ? false : !scheduling,
     };
     if (files.length === 0) {
       createPost.mutate({ ...base, mediaFiles: [] });
@@ -721,13 +750,23 @@ export function PostComposer({
           >
             Cancel
           </button>
+          {allowDraft && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={!canPost}
+              onClick={() => submit({ asDraft: true })}
+            >
+              {busy && draftSubmitRef.current ? "Saving…" : "Save draft"}
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-blue btn-sm"
             disabled={!canPost}
-            onClick={submit}
+            onClick={() => submit()}
           >
-            {busy
+            {busy && !draftSubmitRef.current
               ? scheduling
                 ? "Scheduling…"
                 : "Posting…"
