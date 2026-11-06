@@ -136,13 +136,13 @@ function StoryViewer({
     const nStill = n.stories[0]?.mediaFiles?.[0]?.mediaLink;
     return (
       <button
+        className="story-peek"
         onClick={() => {
           setCi(at);
           setSi(0);
         }}
         aria-label={`View ${n.creator.username}'s story`}
         style={{
-          width: 140,
           height: "74vh",
           maxHeight: 680,
           borderRadius: 12,
@@ -198,9 +198,8 @@ function StoryViewer({
 
         <div className="col gap10" style={{ flex: "none" }}>
           <div
+            className="story-main"
             style={{
-              width: "40vw",
-              maxWidth: 460,
               height: "85vh",
               maxHeight: 800,
               borderRadius: 12,

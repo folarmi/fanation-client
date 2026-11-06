@@ -731,7 +731,12 @@ export function PostComposer({
         ))}
       </div>
 
-      <div className="row between">
+      {/* The toolbar's 4 icons plus up to 3 text buttons (allowDraft adds a
+          third) never wrapped and had no mobile override — on a narrow
+          composer card (studio/content.tsx embeds it at full card width)
+          that's a real overflow/clip risk. `wrap` plus a row gap lets the
+          button group drop to its own line instead. */}
+      <div className="row between wrap" style={{ rowGap: 10 }}>
         <PostToolbar
           onFilesSelected={addFiles}
           ifPoll

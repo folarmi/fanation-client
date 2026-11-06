@@ -719,6 +719,33 @@ main { display: block; }
   flex: none;
   width: 300px;
 }
+/* Live chat rail (LiveStreamPage.tsx, studio/live.tsx) — was an INLINE
+   width (chatOpen ? 300 : 48) plus sticky/calc(100vh...) height, which
+   beats .rail's own @media max-width:900px → width:100% override on
+   specificity alone, however narrow the viewport actually is. Driven by
+   data-open here instead, so the media query below can reset width,
+   position and height together once .split has already stacked to a
+   column — a sticky, viewport-tall strip makes no sense once it's a
+   block sitting under the video instead of a sidebar beside it. */
+.live-chat-rail {
+  width: 48px;
+  transition: width 0.15s ease;
+  position: sticky;
+  top: var(--topbar-h);
+  height: calc(100vh - var(--topbar-h));
+}
+.live-chat-rail[data-open="true"] {
+  width: 300px;
+}
+@media (max-width: 900px) {
+  .live-chat-rail,
+  .live-chat-rail[data-open="true"] {
+    width: 100%;
+    position: static;
+    height: auto;
+    max-height: 60vh;
+  }
+}
 /* The feed column is capped so a line of body copy stays readable on a wide monitor.
    The live stage has a floor so the player never collapses into a strip beside the
    chat panel. Both constraints are wrong on a phone and are lifted below. */
@@ -979,6 +1006,14 @@ main { display: block; }
   flex: none;
 }
 @media (max-width: 560px) {
+  /* studio/fans.tsx's fan list is a 4-column flex row (Fan/Fee/Status/
+     Action) with no wrap and no mobile override — avatar, name, fee,
+     status and two action icons all fighting for one line on a phone.
+     Fee/Status drop off below 560px; Fan and Action share the row. */
+  .fan-col-fee,
+  .fan-col-status {
+    display: none;
+  }
   .chat-popup-tray {
     left: 12px;
     right: 12px;
@@ -989,6 +1024,30 @@ main { display: block; }
   .chat-popup,
   .chat-popup-picker {
     width: min(280px, calc(100vw - 24px));
+  }
+}
+/* Story viewer (feed.tsx) — the neighbour "peek" thumbnails (140px each)
+   plus the 40vw-capped-at-460px main panel plus both nav arrows never
+   wrapped and had no mobile override, so on a narrow phone they summed to
+   well over the viewport width. Peeks hide below 900px (same breakpoint
+   the rest of the shell switches to single-column at) and the main panel
+   widens to fill most of what's left instead of staying pinned at 40vw. */
+.story-peek {
+  width: 140px;
+}
+.story-main {
+  width: min(40vw, 460px);
+}
+@media (max-width: 900px) {
+  .story-peek {
+    display: none;
+  }
+  /* Accounts for .overlay's 20px side padding (40px) plus the prev/next
+     arrow buttons and the row's two 16px gaps still in play once the
+     peeks are gone (~112px) — leaves the main panel the actual remaining
+     width instead of a flat vw guess that could still overflow it. */
+  .story-main {
+    width: min(calc(100vw - 160px), 460px);
   }
 }
 /* Bottom navigation and the drawer behind its More tab. Both are inert above 900px,

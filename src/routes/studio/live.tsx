@@ -1098,17 +1098,9 @@ export default function GoLivePage() {
 
         {/* live chat */}
         <div
-          className="card col rail"
-          style={{
-            padding: 0,
-            flex: "none",
-            width: chatOpen ? 300 : 48,
-            transition: "width .15s ease",
-            position: "sticky",
-            top: "var(--topbar-h)",
-            height: "calc(100vh - var(--topbar-h))",
-            overflow: "hidden",
-          }}
+          className="card col rail live-chat-rail"
+          data-open={chatOpen}
+          style={{ padding: 0, overflow: "hidden" }}
         >
           {chatOpen ? (
             <>

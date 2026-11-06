@@ -225,8 +225,8 @@ export default function FansPage() {
           style={{ padding: "12px 18px", borderBottom: "1px solid var(--line)" }}
         >
           <div style={{ flex: 2 }}>Fan</div>
-          <div style={{ flex: 1 }}>Fee</div>
-          <div style={{ flex: 1 }}>Status</div>
+          <div className="fan-col-fee" style={{ flex: 1 }}>Fee</div>
+          <div className="fan-col-status" style={{ flex: 1 }}>Status</div>
           <div style={{ flex: 1, textAlign: "right" }}>Action</div>
         </div>
         {isLoading && (
@@ -286,10 +286,10 @@ export default function FansPage() {
                   <span className="muted t12">@{fan.subscriber?.username}</span>
                 </div>
               </div>
-              <div style={{ flex: 1 }} className="b6 t14 mint">
+              <div className="fan-col-fee b6 t14 mint" style={{ flex: 1 }}>
                 {fan.fee != null ? `$${fan.fee}` : "—"}
               </div>
-              <div style={{ flex: 1 }}>
+              <div className="fan-col-status" style={{ flex: 1 }}>
                 <span className="tag" style={stStyle(status)}>
                   {status}
                 </span>

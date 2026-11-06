@@ -120,7 +120,8 @@ export default function MassMessagingPage() {
             </button>
             {showEmoji && (
               <div className="card" style={{
-                position: "absolute", bottom: "calc(100% + 8px)", left: 0, zIndex: 10, padding: 10, width: 260,
+                position: "absolute", bottom: "calc(100% + 8px)", left: 0, zIndex: 10, padding: 10,
+                width: "min(260px, calc(100vw - 32px))",
                 display: "grid", gridTemplateColumns: "repeat(8, 1fr)", gap: 4, boxShadow: "0 12px 34px rgba(0,0,0,.45)",
                 background: "var(--card2)",
               }}>

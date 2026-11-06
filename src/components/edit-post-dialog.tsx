@@ -277,7 +277,9 @@ export function EditPostDialog({
             maxMB={50}
           />
 
-          <div className="row between">
+          {/* Same non-wrapping toolbar-plus-buttons risk as
+              post-composer.tsx's footer — fixed here too. */}
+          <div className="row between wrap" style={{ rowGap: 10 }}>
             <PostToolbar
               onFilesSelected={addFiles}
               ifRecord

@@ -30,6 +30,18 @@ export function MentionDropdown({
     el?.scrollIntoView({ block: "nearest" });
   }, [highlightedIndex]);
 
+  // Was raw position.left with a fixed maxWidth — on a narrow phone, a
+  // caret anywhere past ~75px from the left edge ran the 300px-wide
+  // dropdown off-screen to the right. Clamped to the viewport here rather
+  // than in useMentions, since this is the one place that actually knows
+  // the dropdown's own width.
+  const DROPDOWN_WIDTH = 300;
+  const MARGIN = 12;
+  const left =
+    typeof window === "undefined"
+      ? position.left
+      : Math.max(MARGIN, Math.min(position.left, window.innerWidth - DROPDOWN_WIDTH - MARGIN));
+
   return (
     <>
       <div
@@ -43,8 +55,11 @@ export function MentionDropdown({
         style={{
           position: "fixed",
           top: position.top + 24,
-          left: position.left,
-          zIndex: 50,
+          left,
+          // Was 50 — below .tabbar's z-index:60 on mobile, so the mobile
+          // tab bar could render on top of this when it opened low on the
+          // screen.
+          zIndex: 65,
           minWidth: 220,
           maxWidth: 300,
           maxHeight: 208,
