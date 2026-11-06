@@ -150,6 +150,17 @@ function ChatPopup({
             )}
             {thread.map((m) => {
               const mine = m.senderEmail === userObject?.email;
+              // Same announcement-card treatment messages.tsx gives a
+              // broadcast fan-out row — see its comment for why it ignores
+              // mine/not-mine alignment.
+              if (m.kind === "BROADCAST") {
+                return (
+                  <div key={m.publicId} className="broadcast-msg" style={{ alignSelf: "flex-start", maxWidth: "90%" }}>
+                    <span className="broadcast-badge"><span aria-hidden="true">📢</span> Broadcast</span>
+                    <div className="t13" style={{ marginTop: 6 }}>{m.content}</div>
+                  </div>
+                );
+              }
               return (
                 <div key={m.publicId} className="chatmsg t13" style={{
                   alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "80%", padding: "8px 12px", borderRadius: 14,

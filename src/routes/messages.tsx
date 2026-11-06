@@ -317,31 +317,66 @@ export default function MessagesPage() {
                 )}
                 {messages.map((m) => {
                   const mine = m.senderEmail === userObject?.email || m.senderEmail === myUsername;
+                  // Broadcast fan-out rows render as their own announcement
+                  // card, not a left/right chat bubble — same treatment
+                  // regardless of sender, matching the mobile app's own
+                  // "📢 BROADCAST" tag.
+                  const isBroadcast = m.kind === "BROADCAST";
                   return (
-                    <div key={m.publicId} className="col" style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "70%" }}>
-                      {m.mediaUrls?.map((url) => (
-                        <img
-                          key={url}
-                          src={url}
-                          alt=""
-                          style={{ maxWidth: 240, borderRadius: 12, marginBottom: m.content ? 6 : 0 }}
-                        />
-                      ))}
-                      {m.content && (
-                        <div
-                          className="chatmsg"
-                          style={{
-                            padding: "11px 15px",
-                            borderRadius: mine ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
-                            background: mine ? "var(--blue)" : "var(--glass, var(--fill))",
-                            color: mine ? "#04122a" : undefined,
-                            fontWeight: mine ? 600 : 400,
-                          }}
-                        >
-                          {m.content}
+                    <div
+                      key={m.publicId}
+                      className="col"
+                      style={{
+                        alignSelf: isBroadcast ? "flex-start" : mine ? "flex-end" : "flex-start",
+                        maxWidth: isBroadcast ? "85%" : "70%",
+                      }}
+                    >
+                      {isBroadcast ? (
+                        <div className="broadcast-msg">
+                          <span className="broadcast-badge" aria-hidden="false">
+                            <span aria-hidden="true">📢</span> Broadcast
+                          </span>
+                          {m.mediaUrls?.map((url) => (
+                            <img
+                              key={url}
+                              src={url}
+                              alt=""
+                              style={{ maxWidth: "100%", borderRadius: 10, marginTop: 8, display: "block" }}
+                            />
+                          ))}
+                          {m.content && (
+                            <div className="t14" style={{ marginTop: 8 }}>
+                              {m.content}
+                            </div>
+                          )}
                         </div>
+                      ) : (
+                        <>
+                          {m.mediaUrls?.map((url) => (
+                            <img
+                              key={url}
+                              src={url}
+                              alt=""
+                              style={{ maxWidth: 240, borderRadius: 12, marginBottom: m.content ? 6 : 0 }}
+                            />
+                          ))}
+                          {m.content && (
+                            <div
+                              className="chatmsg"
+                              style={{
+                                padding: "11px 15px",
+                                borderRadius: mine ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
+                                background: mine ? "var(--blue)" : "var(--glass, var(--fill))",
+                                color: mine ? "#04122a" : undefined,
+                                fontWeight: mine ? 600 : 400,
+                              }}
+                            >
+                              {m.content}
+                            </div>
+                          )}
+                        </>
                       )}
-                      <span className="muted t11" style={{ marginTop: 3, alignSelf: mine ? "flex-end" : "flex-start" }}>
+                      <span className="muted t11" style={{ marginTop: 3, alignSelf: isBroadcast ? "flex-start" : mine ? "flex-end" : "flex-start" }}>
                         {formatMsgTime(m.createdDate)}
                       </span>
                     </div>
