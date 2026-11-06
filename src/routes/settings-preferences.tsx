@@ -11,18 +11,18 @@
 // user/creator account should be able to do from their own settings — left
 // out of this page.
 //
-// Backend changed the catalog shape under us (confirmed from a live
-// /preferences/all payload): entries are now just { preferenceName,
-// imageUrl } — no preferenceId. Two things followed from that:
-//   - imageUrl is now a literal emoji character ("💻"), not a URL — the old
-//     <img src={p.imageUrl}> rendered a broken-image icon. Rendered as text
-//     now, same as the design mock already does for its own hardcoded set.
-//   - preferenceName is the only stable identifier left, so selection and
-//     the add/remove request bodies are keyed on it instead of an id.
-//     preferenceNames: string[] on the request body is inferred from that —
-//     profile-service's swagger is 500ing right now so this isn't confirmed
-//     against the actual UserPreferenceRequest schema. If add/remove starts
-//     400ing, that's the first thing to check.
+// imageUrl changed under us (confirmed from a live /preferences/all
+// payload): it's now a literal emoji character ("💻"), not a URL — the old
+// <img src={p.imageUrl}> rendered a broken-image icon. Rendered as text
+// now, same as the design mock already does for its own hardcoded set.
+//
+// preferenceId went through a brief, genuinely confusing back-and-forth:
+// one payload showed { imageUrl, preferenceName } with no id at all, which
+// read as a real backend gap (and briefly got this page's save/toggle
+// disabled over it, since POST .../add's swagger requires preferenceIds).
+// A follow-up full payload confirmed the id is back — { imageUrl,
+// preferenceId, preferenceName } — so real add/remove is wired again here,
+// keyed on preferenceId same as POST .../add's own schema.
 
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -37,6 +37,7 @@ import {
 } from "@/hooks/apiHooks";
 
 interface Preference {
+  preferenceId: number;
   preferenceName: string;
   imageUrl?: string;
 }
@@ -67,11 +68,11 @@ export default function SettingsPreferencesPage() {
 
   const all: Preference[] = extractPreferenceList(allData);
 
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<number>>(new Set());
 
   useEffect(() => {
     const mine = extractPreferenceList(myData);
-    setSelected(new Set(mine.map((p) => p.preferenceName)));
+    setSelected(new Set(mine.map((p) => p.preferenceId)));
   }, [myData]);
 
   const credentialRequest = {
@@ -80,23 +81,23 @@ export default function SettingsPreferencesPage() {
     usid: userObject?.usid,
   };
 
-  const toggle = (preferenceName: string) => {
-    const isSelected = selected.has(preferenceName);
+  const toggle = (preferenceId: number) => {
+    const isSelected = selected.has(preferenceId);
 
     // Optimistic — flips immediately, reverted on failure rather than
     // waiting on a round trip for what's just a selection toggle.
     setSelected((prev) => {
       const next = new Set(prev);
-      if (isSelected) next.delete(preferenceName);
-      else next.add(preferenceName);
+      if (isSelected) next.delete(preferenceId);
+      else next.add(preferenceId);
       return next;
     });
 
     const revert = () =>
       setSelected((prev) => {
         const next = new Set(prev);
-        if (isSelected) next.add(preferenceName);
-        else next.delete(preferenceName);
+        if (isSelected) next.add(preferenceId);
+        else next.delete(preferenceId);
         return next;
       });
 
@@ -105,12 +106,12 @@ export default function SettingsPreferencesPage() {
 
     if (isSelected) {
       removePreferences.mutate(
-        { credentialRequest, preferenceNames: [preferenceName] },
+        { credentialRequest, preferenceIds: [preferenceId] },
         { onError: revert, onSettled },
       );
     } else {
       addPreferences.mutate(
-        { credentialRequest, preferenceNames: [preferenceName] },
+        { credentialRequest, preferenceIds: [preferenceId] },
         { onError: revert, onSettled },
       );
     }
@@ -140,13 +141,13 @@ export default function SettingsPreferencesPage() {
               style={{ gridTemplateColumns: "repeat(auto-fill, minmax(100px, 1fr))" }}
             >
               {all.map((p) => {
-                const on = selected.has(p.preferenceName);
+                const on = selected.has(p.preferenceId);
                 return (
                   <button
-                    key={p.preferenceName}
+                    key={p.preferenceId}
                     type="button"
                     className="col center gap6"
-                    onClick={() => toggle(p.preferenceName)}
+                    onClick={() => toggle(p.preferenceId)}
                     style={{
                       padding: "14px 8px",
                       borderRadius: 12,

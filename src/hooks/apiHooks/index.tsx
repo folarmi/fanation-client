@@ -19,6 +19,21 @@ export const useFetchDisplaySettings = (userObject: UserObject) => {
   });
 };
 
+/** GET /profile/analytics — confirmed GET, not the POST-as-a-"view"
+ *  convention profile/view and the settings endpoints use (that was the
+ *  wrong guess, corrected here). Follows the other real GET endpoints on
+ *  this same service that need identity instead — profile/preferences/all
+ *  and /my — with email/role/usid as query params rather than a body.
+ *  Response shape still isn't confirmed by swagger (profile-service's docs
+ *  endpoint has been 500ing all session); see studio/analytics.tsx's
+ *  header comment for how that's handled defensively. */
+export const useFetchProfileAnalytics = (userObject?: UserObject) =>
+  useGetData({
+    url: `profile/analytics?email=${encodeURIComponent(userObject?.email ?? "")}&role=${encodeURIComponent(userObject?.role ?? "")}&usid=${encodeURIComponent(userObject?.usid ?? "")}`,
+    queryKey: ["ProfileAnalytics", userObject?.email],
+    enabled: !!userObject?.email,
+  });
+
 /** PUT /profile/settings/display/update?theme=&language= — enum query params
  *  (theme: LIGHT|DARK|SYSTEM, language: ENGLISH|FRENCH|SPANISH) alongside a
  *  CredentialRequest body. Call as
@@ -76,10 +91,14 @@ export const useFetchLinkedAccounts = (userObject: UserObject) => {
 };
 
 /** GET /profile/preferences/all — the full catalog of selectable interests,
- *  flat query params rather than a body. Entries changed shape under us
- *  (confirmed from a live payload): { preferenceName, imageUrl } — no
- *  numeric id anymore, and imageUrl is now a literal emoji character, not
- *  an actual image URL. preferenceName is the only identifier left. */
+ *  flat query params rather than a body. Entries are { preferenceName,
+ *  imageUrl } only (confirmed from a full live payload, 16/16 entries) —
+ *  imageUrl is a literal emoji character, not a URL, render as text not
+ *  <img src>. NO id field anywhere, despite POST .../add's swagger
+ *  requiring preferenceIds: number[] and this controller having a GET
+ *  .../{preferenceId} — a real backend data-contract gap (the id exists in
+ *  the model, this response DTO just doesn't surface it), not something
+ *  fixable from here. See settings-preferences.tsx's header comment. */
 export const useFetchAllPreferences = (userObject?: UserObject) =>
   useGetData({
     url: `profile/preferences/all?email=${encodeURIComponent(userObject?.email ?? "")}&role=${encodeURIComponent(userObject?.role ?? "")}&usid=${encodeURIComponent(userObject?.usid ?? "")}`,
@@ -88,7 +107,7 @@ export const useFetchAllPreferences = (userObject?: UserObject) =>
   });
 
 /** GET /profile/preferences/my — the subset of the catalog this user has
- *  already selected. Same shape change as /all, above. */
+ *  already selected. Same missing-id gap as /all, above. */
 export const useFetchMyPreferences = (userObject?: UserObject) =>
   useGetData({
     url: `profile/preferences/my?email=${encodeURIComponent(userObject?.email ?? "")}&role=${encodeURIComponent(userObject?.role ?? "")}&usid=${encodeURIComponent(userObject?.usid ?? "")}`,
@@ -97,11 +116,10 @@ export const useFetchMyPreferences = (userObject?: UserObject) =>
   });
 
 /** POST /profile/preferences/add — body: UserPreferenceRequest
- *  { credentialRequest, preferenceNames: string[] }. Was preferenceIds:
- *  number[] — switched to names since /all dropped the numeric id
- *  (confirmed from a live payload; profile-service's swagger is 500ing
- *  right now so the request body itself isn't independently confirmed —
- *  if this starts 400ing, check the field name first). */
+ *  { credentialRequest, preferenceIds: number[] } per its own swagger —
+ *  but nothing in this app can currently supply a real preferenceId (see
+ *  useFetchAllPreferences above), so no caller should wire this up to a
+ *  live toggle until the backend gap is resolved. Kept for when it is. */
 export const useAddPreferences = () =>
   useCustomMutation({
     endpoint: "/profile/preferences/add",

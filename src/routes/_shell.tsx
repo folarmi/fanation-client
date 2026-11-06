@@ -41,7 +41,6 @@ export default function AppLayout() {
   // creator's actual role never set it, so the prompt kept showing for
   // creators too. userObject.role is the real signed-in role.
   const isCreator = userObject?.role === "CREATOR";
-  const becomeCreator = useAppStore((s) => s.becomeCreator);
   const openModal = useAppStore((s) => s.openModal);
   const [menu, setMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -66,7 +65,16 @@ export default function AppLayout() {
      away on a channel page. Route-derived, not stored, so leaving the page
      brings it straight back with no state to reset. */
   const hideSidebar = pathname.startsWith("/live/");
-  const nav = studio ? STUDIO_NAV : FAN_NAV;
+  // A non-creator can reach /studio/verify (the real become-a-creator
+  // flow — require-creator.tsx exempts just that one route) but nothing
+  // else under /studio/*, so the full STUDIO_NAV would show a sidebar full
+  // of links that immediately bounce them back out. Narrowed to the one
+  // link that actually works for them.
+  const nav = studio
+    ? isCreator
+      ? STUDIO_NAV
+      : STUDIO_NAV.filter(([href]) => href === "/studio/verify")
+    : FAN_NAV;
   const tabs = studio ? STUDIO_TABS : FAN_TABS;
   /* A back arrow only earns its place on a page someone drilled into — a
      creator profile, a post — not on any destination that already has its
@@ -114,10 +122,7 @@ export default function AppLayout() {
     !studio && !isCreator ? (
       <button
         className="btn btn-blue btn-sm btn-block"
-        onClick={() => {
-          becomeCreator();
-          navigate("/studio");
-        }}
+        onClick={() => navigate("/studio/verify")}
       >
         <Icon n="star" s={15} solid />
         {t("become_creator")}
@@ -188,10 +193,7 @@ export default function AppLayout() {
           className="navi"
           title={t("become_creator")}
           style={{ color: "var(--blue-ink)" }}
-          onClick={() => {
-            becomeCreator();
-            navigate("/studio");
-          }}
+          onClick={() => navigate("/studio/verify")}
         >
           <Icon n="star" s={19} solid />
           <span className="navlabel">{t("become_creator")}</span>
@@ -318,14 +320,20 @@ export default function AppLayout() {
             <Icon n="coin" s={15} c="var(--amber-ink)" />
             {coins.toLocaleString()}
           </button>
-          <button
-            className="btn btn-blue btn-sm"
-            aria-label={t("create")}
-            onClick={() => openModal("compose")}
-          >
-            <Icon n="plus" s={15} />
-            <span className="hide-sm" aria-hidden="true">{t("create")}</span>
-          </button>
+          {/* Only a creator can post — this was showing for every account
+              regardless of role. feed.tsx's own embedded composer was
+              already gated on isCreator; this header button was the one
+              place a viewer could still reach PostComposer. */}
+          {isCreator && (
+            <button
+              className="btn btn-blue btn-sm"
+              aria-label={t("create")}
+              onClick={() => openModal("compose")}
+            >
+              <Icon n="plus" s={15} />
+              <span className="hide-sm" aria-hidden="true">{t("create")}</span>
+            </button>
+          )}
         </header>
         {/* The boundary sits here rather than around <Routes>, so a split
             chunk arriving swaps only the content area — the sidebar, topbar

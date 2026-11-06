@@ -42,10 +42,6 @@ export interface AppState {
     avatarUrl?: string;
     coverUrl?: string;
   };
-  /* Fan-only until they ask to be a creator — gates Wallet's Withdraw (there is
-     nothing to withdraw as a fan) and swaps the sidebar's studio switch for a
-     "Become a creator" prompt. */
-  isCreator: boolean;
   // wallet
   coins: number;
   walletTx: TxItem[];
@@ -64,14 +60,18 @@ export interface AppState {
   myPosts: Post[];
   comments: Record<string, string[]>;
   notifsRead: boolean;
-  // messages
-  dms: Record<string, string[]>;
-  dmUnlocked: Record<string, boolean>;
-  // Studio's floating chat popups — a separate thread space from `dms`, which
-  // is the fan's own outgoing side of a creator DM. Here the creator is the
-  // one replying, so "mine" would mean the opposite thing in the same array.
-  chatPopups: Array<{ handle: string; minimized: boolean }>;
-  studioChats: Record<string, Array<{ me: boolean; text: string }>>;
+  // Real messaging (conversations/messages themselves) lives in react-query
+  // via useMessaging.ts now, not here — dms/dmUnlocked/studioChats were
+  // local-only mock state that never called an API. What's left is UI-only:
+  // which conversations are open as a floating popup in Studio.
+  //
+  // `publicId` here is either a real conversation's publicId, or — when
+  // opening a popup for someone with no conversation yet (studio/fans.tsx's
+  // Message button, which has a real email on SubscriptionResponse's
+  // subscriber) — the sentinel `pending:<email>`. chat-popups.tsx resolves
+  // that sentinel against the real conversations list and swaps it for the
+  // real publicId the moment a first message actually creates one.
+  chatPopups: Array<{ publicId: string; minimized: boolean }>;
   // ui
   toasts: ToastMsg[];
   modal: ModalState | null;
@@ -82,7 +82,6 @@ export interface AppState {
   setLanguage(code: string): void;
   setCurrency(code: string): void;
   updateProfile(p: Partial<AppState["profile"]>): void;
-  becomeCreator(): void;
   toast(
     msg: string,
     tone?: "ok" | "err" | "",
@@ -123,13 +122,9 @@ export interface AppState {
   }): void;
   delPost(id: string): void;
   markNotifsRead(): void;
-  sendDm(threadKey: string, text: string): void;
-  unlockDm(threadKey: string): boolean;
-  openChatPopup(handle: string): void;
-  closeChatPopup(handle: string): void;
-  toggleMinimizeChatPopup(handle: string): void;
-  sendStudioChat(handle: string, text: string): void;
-  receiveStudioChat(handle: string, text: string): void;
+  openChatPopup(publicId: string): void;
+  closeChatPopup(publicId: string): void;
+  toggleMinimizeChatPopup(publicId: string): void;
   feed(): Post[];
 }
 
@@ -161,7 +156,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
     interest: "",
     bio: "",
   },
-  isCreator: false,
   coins: 12400,
   walletTx: [],
   payoutReqs: [],
@@ -193,10 +187,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   myPosts: [],
   comments: {},
   notifsRead: false,
-  dms: {},
-  dmUnlocked: {},
   chatPopups: [],
-  studioChats: {},
   toasts: [],
   modal: null,
 
@@ -229,13 +220,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
   updateProfile: (p) => {
     set((s) => ({ profile: { ...s.profile, ...p } }));
     get().toast("Profile updated", "ok");
-  },
-
-  // POST /me/become-creator — instant here, same as every other seed-data
-  // toggle in this store; a real integration would gate this on the /studio/verify flow.
-  becomeCreator: () => {
-    set({ isCreator: true });
-    get().toast("You're a creator now — welcome to Creator Studio", "ok");
   },
 
   toast: (msg, tone = "", actionLabel, action) => {
@@ -492,38 +476,25 @@ export const useAppStore = create<AppState>()((set, get) => ({
     get().toast("All notifications marked as read", "ok");
   },
 
-  // POST /dms/:thread/messages
-  sendDm: (threadKey, text) =>
-    set((s) => ({
-      dms: { ...s.dms, [threadKey]: [...(s.dms[threadKey] ?? []), text] },
-    })),
-
-  // POST /dms/:thread/unlock
-  unlockDm: (threadKey) => {
-    if (!get().spend(200, "Unlock paid message")) return false;
-    set((s) => ({ dmUnlocked: { ...s.dmUnlocked, [threadKey]: true } }));
-    get().toast("Message unlocked", "ok");
-    return true;
-  },
-
   // Floating chat popups (Studio's fan-message widget) — a fixed shelf, so
   // opening a fourth drops the oldest the way Messenger's own popup row does.
-  openChatPopup: (handle) => {
+  // Keyed by the real conversation's publicId now (useMessaging.ts), not a
+  // mock handle.
+  openChatPopup: (publicId) => {
     set((s) => {
-      const rest = s.chatPopups.filter((p) => p.handle !== handle);
+      const rest = s.chatPopups.filter((p) => p.publicId !== publicId);
       const capped = rest.length >= 3 ? rest.slice(1) : rest;
-      return { chatPopups: [...capped, { handle, minimized: false }] };
+      return { chatPopups: [...capped, { publicId, minimized: false }] };
     });
   },
-  closeChatPopup: (handle) => set((s) => ({ chatPopups: s.chatPopups.filter((p) => p.handle !== handle) })),
-  toggleMinimizeChatPopup: (handle) =>
-    set((s) => ({ chatPopups: s.chatPopups.map((p) => (p.handle === handle ? { ...p, minimized: !p.minimized } : p)) })),
-  sendStudioChat: (handle, text) =>
-    set((s) => ({ studioChats: { ...s.studioChats, [handle]: [...(s.studioChats[handle] ?? []), { me: true, text }] } })),
-  receiveStudioChat: (handle, text) => {
-    set((s) => ({ studioChats: { ...s.studioChats, [handle]: [...(s.studioChats[handle] ?? []), { me: false, text }] } }));
-    get().openChatPopup(handle);
-  },
+  closeChatPopup: (publicId) =>
+    set((s) => ({ chatPopups: s.chatPopups.filter((p) => p.publicId !== publicId) })),
+  toggleMinimizeChatPopup: (publicId) =>
+    set((s) => ({
+      chatPopups: s.chatPopups.map((p) =>
+        p.publicId === publicId ? { ...p, minimized: !p.minimized } : p,
+      ),
+    })),
 
   // GET /feed
   feed: () => {

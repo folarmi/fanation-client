@@ -301,13 +301,15 @@ export default function ProfilePage() {
               <Icon n="gear" s={16} />
               Edit profile
             </button>
-            <button
-              className="btn btn-blue"
-              onClick={() => S.openModal("compose")}
-            >
-              <Icon n="plus" s={15} />
-              New post
-            </button>
+            {isCreator && (
+              <button
+                className="btn btn-blue"
+                onClick={() => S.openModal("compose")}
+              >
+                <Icon n="plus" s={15} />
+                New post
+              </button>
+            )}
           </div>
         </div>
 
@@ -326,14 +328,18 @@ export default function ProfilePage() {
               </div>
               <div className="b7">You haven&apos;t posted yet</div>
               <div className="muted t13">
-                Share something with your fans to see it here.
+                {isCreator
+                  ? "Share something with your fans to see it here."
+                  : "Only creators can post."}
               </div>
-              <button
-                className="btn btn-blue btn-sm"
-                onClick={() => S.openModal("compose")}
-              >
-                Create a post
-              </button>
+              {isCreator && (
+                <button
+                  className="btn btn-blue btn-sm"
+                  onClick={() => S.openModal("compose")}
+                >
+                  Create a post
+                </button>
+              )}
             </div>
           ) : (
             // was: p.id / <PostCard p={p} /> — real posts key off `publicId`,

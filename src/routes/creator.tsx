@@ -158,9 +158,31 @@ export default function CreatorProfilePage() {
                 username, falling back to the mock handle if that hasn't
                 loaded yet. */}
             <FollowBtn username={creatorProfile?.username ?? c.handle} />
+            {/* GET profile/{handle} returns a real email on creatorProfile
+                (already used above for the content query) — the one real
+                identifier /conversations/messages needs, handed to
+                messages.tsx via router state. Without it, "Message" used
+                to just dump you on your inbox with no way to actually
+                reach this creator. If creatorProfile somehow hasn't loaded
+                yet, that failure is surfaced with a toast now instead of
+                silently navigating nowhere useful. */}
             <button
               className="btn btn-ghost"
-              onClick={() => navigate("/messages")}
+              onClick={() => {
+                if (!creatorProfile?.email) {
+                  S.toast("Couldn't load this creator's info — try again in a moment", "err");
+                  return;
+                }
+                navigate("/messages", {
+                  state: {
+                    newRecipient: {
+                      email: creatorProfile.email,
+                      name: creatorProfile.displayName || creatorProfile.fullName || c.handle,
+                      avatar: creatorProfile.profileImageUrl,
+                    },
+                  },
+                });
+              }}
             >
               <Icon n="msg" s={16} />
               Message

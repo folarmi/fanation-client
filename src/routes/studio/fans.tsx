@@ -298,9 +298,17 @@ export default function FansPage() {
                 style={{ flex: 1, display: "flex", justifyContent: "flex-end", gap: 8 }}
               >
                 {!blocked && (
+                  // openChatPopup's key is a conversation's real publicId,
+                  // OR — when there's no conversation with this fan yet —
+                  // the pending:<email> sentinel chat-popups.tsx knows how
+                  // to resolve (see app-store.ts's chatPopups comment).
+                  // CreatorUser does carry a real email (subscriber.email),
+                  // confirmed in the same real payload this page's header
+                  // comment already cites — a prior pass here wrongly
+                  // assumed it didn't, going off a truncated type read.
                   <button
                     className="btn btn-ghost btn-sm"
-                    onClick={() => S.openChatPopup(fan.subscriber.username)}
+                    onClick={() => S.openChatPopup(`pending:${fan.subscriber.email}`)}
                   >
                     <Icon n="msg" s={14} />
                   </button>

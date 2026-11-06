@@ -1,35 +1,105 @@
+// src/routes/studio/analytics.tsx
+//
+// Real-ified against GET profile/analytics (email/role/usid as query
+// params, same as profile/preferences/all and /my — see
+// useFetchProfileAnalytics's own comment). The old version's four stat
+// cards, growth line and "Top content" list were every one of them a
+// hardcoded fake number.
+//
+// Confirmed shape, from a live response:
+//   { period, totalSubscribers, newSubscribersInPeriod, totalFollowers,
+//     newFollowersInPeriod, totalProfileViews, profileViewsInPeriod,
+//     churnRate, lostSubscribersInPeriod }
+// No watch time, no engagement rate, no subscriber-growth series, no
+// top-content list — none of that exists on this endpoint, so the old
+// chart and "Top content" card are dropped rather than kept pointed at
+// nothing. What's here now is exactly what the endpoint actually returns:
+// subscribers/followers/profile views, each with their change over
+// `period`, plus churn. `period` isn't a query param this pass takes — the
+// one real response seen so far came back "MONTH" on its own with no
+// period sent, so that reads as the server's default rather than
+// something this page needs to request.
+
+import { useAppSelector } from "@/services/hook";
+import type { RootState } from "@/services/store";
+import { useFetchProfileAnalytics } from "@/hooks/apiHooks";
 import { StatCard } from "@/lib/ui";
 
-const GROWTH = [120, 180, 240, 300, 380, 520, 640, 780, 910, 1100, 1240, 1420];
+interface AnalyticsPayload {
+  period?: string;
+  totalSubscribers?: number;
+  newSubscribersInPeriod?: number;
+  totalFollowers?: number;
+  newFollowersInPeriod?: number;
+  totalProfileViews?: number;
+  profileViewsInPeriod?: number;
+  churnRate?: number;
+  lostSubscribersInPeriod?: number;
+}
+
+function periodLabel(period?: string) {
+  switch (period) {
+    case "WEEK":
+      return "this week";
+    case "MONTH":
+      return "this month";
+    case "YEAR":
+      return "this year";
+    default:
+      return "this period";
+  }
+}
+
+function num(n: number | undefined) {
+  return n == null ? "—" : n.toLocaleString();
+}
+
+function signed(n: number | undefined) {
+  if (n == null) return undefined;
+  return n > 0 ? `+${n.toLocaleString()}` : n.toLocaleString();
+}
 
 export default function AnalyticsPage() {
-  const max = Math.max(...GROWTH), min = Math.min(...GROWTH);
-  const pts = GROWTH.map((v, i) => `${(i / (GROWTH.length - 1)) * 100},${100 - ((v - min) / (max - min)) * 88 - 6}`).join(" ");
+  const { userObject } = useAppSelector((state: RootState) => state.auth);
+  const { data, isLoading } = useFetchProfileAnalytics(userObject);
+  const a: AnalyticsPayload = (data as { data?: AnalyticsPayload } | undefined)?.data ?? {};
+  const when = periodLabel(a.period);
+
   return (
     <div className="content">
       <h1 className="display t32" style={{ marginBottom: 18 }}>Analytics</h1>
-      <div className="grid g4 gap16" style={{ marginBottom: 16 }}>
-        <StatCard label="Subscribers" value="8,412" sub="+20% MoM" icon="users" color="var(--blue-ink)" />
-        <StatCard label="Watch time" value="18.4K h" sub="live + replays" icon="live" color="var(--coral-ink)" />
-        <StatCard label="Engagement" value="12.8%" sub="likes+comments" icon="heart" color="var(--mint-ink)" />
-        <StatCard label="Churn" value="3.1%" sub="-0.4% MoM" icon="chart" color="var(--amber-ink)" />
-      </div>
-      <div className="grid gmain-15 gap16">
-        <div className="card" style={{ padding: 18 }}>
-          <div className="b7" style={{ marginBottom: 14 }}>Subscriber growth</div>
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" style={{ width: "100%", height: 170 }}>
-            <polyline points={pts} fill="none" stroke="var(--mint-ink)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
-          </svg>
-        </div>
-        <div className="card" style={{ padding: 18 }}>
-          <div className="b7" style={{ marginBottom: 12 }}>Top content</div>
-          {([["Full photo set", "6.1K coins"], ["Q&A replay", "4.2K coins"], ["Live: Friday Q&A", "5.4K coins"], ["Workout wk1", "230 coins"]] as const).map((t, i) => (
-            <div key={i} className="row between" style={{ padding: "9px 0" }}>
-              <div className="row gap10"><span className="muted b7 t14">{i + 1}</span><span className="t14">{t[0]}</span></div>
-              <span className="amber b6 t13">{t[1]}</span>
-            </div>
-          ))}
-        </div>
+
+      {isLoading && <div className="muted t13" style={{ marginBottom: 16 }}>Loading…</div>}
+
+      <div className="grid g4 gap16">
+        <StatCard
+          label="Subscribers"
+          value={num(a.totalSubscribers)}
+          sub={a.newSubscribersInPeriod != null ? `${signed(a.newSubscribersInPeriod)} ${when}` : undefined}
+          icon="users"
+          color="var(--blue-ink)"
+        />
+        <StatCard
+          label="Followers"
+          value={num(a.totalFollowers)}
+          sub={a.newFollowersInPeriod != null ? `${signed(a.newFollowersInPeriod)} ${when}` : undefined}
+          icon="heart"
+          color="var(--mint-ink)"
+        />
+        <StatCard
+          label="Profile views"
+          value={num(a.totalProfileViews)}
+          sub={a.profileViewsInPeriod != null ? `${num(a.profileViewsInPeriod)} ${when}` : undefined}
+          icon="eye"
+          color="var(--coral-ink)"
+        />
+        <StatCard
+          label="Churn"
+          value={a.churnRate != null ? `${a.churnRate}%` : "—"}
+          sub={a.lostSubscribersInPeriod != null ? `${num(a.lostSubscribersInPeriod)} lost ${when}` : undefined}
+          icon="chart"
+          color="var(--amber-ink)"
+        />
       </div>
     </div>
   );

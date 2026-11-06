@@ -11,6 +11,7 @@ import ForgotPassword from "@/routes/forgot-password";
 import ResetPassword from "@/routes/reset-password";
 import { useIdlePrefetch } from "@/lib/prefetch";
 import ProtectedRoute from "./protected-route";
+import RequireCreator from "./require-creator";
 import PostDetailPage from "@/routes/post-detail";
 
 /**
@@ -188,30 +189,38 @@ export default function AppRoutes() {
 
           <Route path="/creator/:handle" element={<CreatorProfilePage />} />
 
-          {/* Creator studio */}
-          <Route path="/studio" element={<StudioDashboard />} />
-
-          <Route path="/studio/earnings" element={<EarningsPage />} />
-
-          <Route path="/studio/content" element={<ContentStudioPage />} />
-
-          <Route path="/studio/vault" element={<VaultPage />} />
-
-          <Route path="/studio/tiers" element={<TiersPage />} />
-
-          <Route path="/studio/fans" element={<FansPage />} />
-
-          <Route path="/studio/messages" element={<MassMessagingPage />} />
-
-          <Route path="/studio/live" element={<GoLivePage />} />
-
-          <Route path="/studio/promos" element={<PromosPage />} />
-
-          <Route path="/studio/analytics" element={<AnalyticsPage />} />
-
-          <Route path="/studio/payouts" element={<PayoutsPage />} />
-
+          {/* /studio/verify is the real become-a-creator path (identity
+              verification via POST profile/verify — see its own header
+              comment) — it has to stay reachable by a VIEWER, so it sits
+              outside RequireCreator while every other /studio/* route
+              stays behind it. */}
           <Route path="/studio/verify" element={<VerifyPage />} />
+
+          {/* Creator studio — real account's role is checked here, not just
+              a token (see require-creator.tsx) */}
+          <Route element={<RequireCreator />}>
+            <Route path="/studio" element={<StudioDashboard />} />
+
+            <Route path="/studio/earnings" element={<EarningsPage />} />
+
+            <Route path="/studio/content" element={<ContentStudioPage />} />
+
+            <Route path="/studio/vault" element={<VaultPage />} />
+
+            <Route path="/studio/tiers" element={<TiersPage />} />
+
+            <Route path="/studio/fans" element={<FansPage />} />
+
+            <Route path="/studio/messages" element={<MassMessagingPage />} />
+
+            <Route path="/studio/live" element={<GoLivePage />} />
+
+            <Route path="/studio/promos" element={<PromosPage />} />
+
+            <Route path="/studio/analytics" element={<AnalyticsPage />} />
+
+            <Route path="/studio/payouts" element={<PayoutsPage />} />
+          </Route>
         </Route>
       </Route>
 

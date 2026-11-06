@@ -35,6 +35,7 @@ import React, {
 } from "react";
 
 import { useDispatch } from "react-redux";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAppSelector } from "@/services/hook";
 import type { RootState } from "@/services/store";
 import { logout as logoutAction } from "@/services/features/auth/authSlice";
@@ -42,6 +43,7 @@ import { useAppStore } from "@/lib/core";
 import { useGetData } from "@/hooks/api/use-api";
 import { useFetchProfile } from "@/hooks/apiHooks";
 import { useStompClient } from "@/hooks/useStompClient";
+import { prependMessage, type MessageDto } from "@/hooks/useMessaging";
 import type { StompSubscription } from "@stomp/stompjs";
 import {
   LiveCreator,
@@ -70,6 +72,7 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
 }) => {
   const { userObject } = useAppSelector((state: RootState) => state.auth);
   const dispatch = useDispatch();
+  const queryClient = useQueryClient();
   const toast = useAppStore((s) => s.toast);
   const hydrateBlocked = useAppStore((s) => s.hydrateBlocked);
   // Same query _shell.tsx already fires at the app root — react-query
@@ -340,6 +343,62 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
       };
     }
   }, [isConnected, subscribe, handleLiveNotification]);
+
+  // MESSAGING_FRONTEND.md: client subscribes to /queue/chat (explicitly NOT
+  // /user/queue/chat, even though the server sends via
+  // convertAndSendToUser(email, "/queue/chat", …) — the doc warns prefixing
+  // with /user "accumulates" extra queues). Given this same backend's
+  // live-notify destination turned out to need BOTH the /user/-prefixed and
+  // plain variant subscribed at once (see above), the doc's one-destination
+  // claim gets the same safety net here rather than trusted blindly — both
+  // are subscribed, whichever actually fires updates the same caches.
+  const chatSubscriptionRef = useRef<StompSubscription | undefined>(undefined);
+  const userChatSubscriptionRef = useRef<StompSubscription | undefined>(
+    undefined,
+  );
+
+  const handleChatPush = useCallback(
+    (raw: unknown) => {
+      const payload = raw as { event?: string; message?: MessageDto };
+      if (payload?.event !== "NEW_MESSAGE" || !payload.message) return;
+      prependMessage(queryClient, payload.message);
+      queryClient.invalidateQueries({ queryKey: ["Conversations"] });
+    },
+    [queryClient],
+  );
+
+  useEffect(() => {
+    if (!isConnected || !subscribe) return;
+
+    if (chatSubscriptionRef.current) chatSubscriptionRef.current.unsubscribe();
+    const sub = subscribe("/queue/chat", (message) => {
+      try {
+        handleChatPush(JSON.parse(message.body));
+      } catch (e) {
+        console.error("Error parsing chat push:", e);
+      }
+    });
+    chatSubscriptionRef.current = sub;
+
+    if (userChatSubscriptionRef.current) {
+      userChatSubscriptionRef.current.unsubscribe();
+    }
+    const userSub = subscribe("/user/queue/chat", (message) => {
+      try {
+        handleChatPush(JSON.parse(message.body));
+      } catch (e) {
+        console.error("Error parsing chat push:", e);
+      }
+    });
+    userChatSubscriptionRef.current = userSub;
+
+    return () => {
+      chatSubscriptionRef.current?.unsubscribe();
+      chatSubscriptionRef.current = undefined;
+      userChatSubscriptionRef.current?.unsubscribe();
+      userChatSubscriptionRef.current = undefined;
+    };
+  }, [isConnected, subscribe, handleChatPush]);
 
   // Per backend: every connected user (not just creators mid-stream) should
   // heartbeat their active status every 50-60s, same mechanism as the

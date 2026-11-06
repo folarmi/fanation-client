@@ -956,6 +956,41 @@ main { display: block; }
   flex: 1;
   min-width: 0;
 }
+/* Studio's floating chat popups (chat-popups.tsx) — fixed-position, sitting
+   above the mobile tab bar via --tabbar-h (0 on desktop, so this is the
+   same 20px-from-bottom as before there). Below 560px a single 280px
+   popup is most of the screen width, so the tray scrolls horizontally
+   instead of overflowing it, and each popup clamps to the viewport. */
+.chat-popup-tray {
+  position: fixed;
+  right: 20px;
+  bottom: calc(var(--tabbar-h) + 20px);
+  z-index: 80;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.chat-popup {
+  width: 280px;
+  flex: none;
+}
+.chat-popup-picker {
+  width: 240px;
+  flex: none;
+}
+@media (max-width: 560px) {
+  .chat-popup-tray {
+    left: 12px;
+    right: 12px;
+    max-width: 100vw;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .chat-popup,
+  .chat-popup-picker {
+    width: min(280px, calc(100vw - 24px));
+  }
+}
 /* Bottom navigation and the drawer behind its More tab. Both are inert above 900px,
    where `.side` is doing this job — the drawer cannot even be opened, because the
    only button that opens it lives inside `.tabbar`. */

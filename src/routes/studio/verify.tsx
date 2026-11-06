@@ -125,6 +125,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { useDispatch } from "react-redux";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useAppStore } from "@/lib/core";
@@ -133,6 +134,7 @@ import { useAppSelector } from "@/services/hook";
 import { RootState } from "@/services/store";
 import { useFetchProfile } from "@/hooks/apiHooks";
 import { useCustomMutation } from "@/hooks/api/use-api";
+import { updateUserObject } from "@/services/features/auth/authSlice";
 import api from "@/services/axios";
 import { useDidit } from "@/hooks/useDidit";
 import { useKycSession } from "@/hooks/useKycSession";
@@ -150,8 +152,14 @@ type PageState =
   | "failed"
   | "poll_exhausted";
 
-const EDIT_PROFILE_ROUTE = "/dashboard/profile/edit-profile";
-const DASHBOARD_ROUTE = "/dashboard";
+// Were "/dashboard/profile/edit-profile" and "/dashboard" — routes that
+// don't exist anywhere in this app's router (confirmed against
+// app-routes.tsx). This file reads as ported from a different project
+// (fanfam's own dashboard-prefixed routing) and never adapted to this
+// one's actual paths — every navigate() in this file goes through one of
+// these two constants, so fixing them here fixes every call site at once.
+const EDIT_PROFILE_ROUTE = "/profile/edit";
+const DASHBOARD_ROUTE = "/studio";
 const REDIRECT_DELAY_MS = 3000;
 const POLL_INTERVAL_MS = 3000;
 const MAX_POLL_ATTEMPTS = 10;
@@ -198,6 +206,7 @@ export default function VerifyPage() {
   const S = useAppStore();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const dispatch = useDispatch();
 
   const { userObject } = useAppSelector((state: RootState) => state.auth);
   const myProfileQuery = useFetchProfile(userObject, Boolean(userObject));
@@ -267,6 +276,24 @@ export default function VerifyPage() {
         queryKey: ["viewProfile"],
         exact: false,
       });
+      // Only invalidating viewProfile isn't enough on its own — that
+      // refreshes the react-query cache this page reads, but
+      // require-creator.tsx's route guard (and everywhere else that gates
+      // on role) reads the REDUX userObject, which stays whatever it was
+      // at login until something dispatches an update. Same class of bug
+      // as the 2FA toggle earlier: a local/cache-only update that the rest
+      // of the app's role checks never see, so someone who just finished
+      // verification would still get bounced out of the other /studio/*
+      // routes until they logged out and back in.
+      if (userObject) {
+        const next = { ...userObject, role: "CREATOR" as const };
+        dispatch(updateUserObject(next));
+        try {
+          localStorage.setItem("userObject", JSON.stringify(next));
+        } catch {
+          /* storage blocked */
+        }
+      }
       stopPolling();
       setPageState("verified");
       S.toast("Identity verified 🎉", "ok");
