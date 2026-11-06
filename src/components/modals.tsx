@@ -1806,19 +1806,128 @@ function ChatInfoModal({ c = CREATORS[0] }: { c?: Creator }) {
 // add, DELETE remove pattern settings-preferences.tsx's real Interests
 // page already proved — this is the onboarding-moment version of the same
 // real catalog, not a second disconnected one.
+//
+// NOTE: this real version got fully deleted (not just swapped out) the
+// first time this was put in temp-preview mode — only this comment
+// survived. Rewritten below from settings-preferences.tsx's current (also
+// since-fixed) implementation, kept in sync with it: the catalog dropped
+// its numeric preferenceId (confirmed from a live /preferences/all
+// payload — entries are now just { preferenceName, imageUrl }, and
+// imageUrl is a literal emoji character, not a URL), so selection and the
+// add/remove request bodies are keyed on preferenceName instead. The
+// catalog is no longer empty either (same live payload had real entries
+// in it), so the "nothing to show" reason this got swapped for the mock
+// no longer holds — ready to revert whenever asked.
+//
 // interface Preference {
-//   preferenceId: number;
 //   preferenceName: string;
 //   imageUrl?: string;
+// }
+//
+// function extractPreferenceList(raw: unknown): Preference[] {
+//   const data = (raw as { data?: unknown } | undefined)?.data;
+//   if (Array.isArray(data)) return data as Preference[];
+//   const nested = (data as { preferenceResponses?: unknown; content?: unknown } | undefined);
+//   if (Array.isArray(nested?.preferenceResponses)) return nested.preferenceResponses as Preference[];
+//   if (Array.isArray(nested?.content)) return nested.content as Preference[];
+//   return [];
+// }
+//
+// function RealPreferencesModal() {
+//   const closeModal = useAppStore((s) => s.closeModal);
+//   const { userObject } = useAppSelector((state: RootState) => state.auth);
+//   const queryClient = useQueryClient();
+//
+//   const { data: allData, isLoading } = useFetchAllPreferences(userObject);
+//   const { data: myData } = useFetchMyPreferences(userObject);
+//   const addPreferences = useAddPreferences();
+//   const removePreferences = useRemovePreferences();
+//
+//   const all = extractPreferenceList(allData);
+//   const [selected, setSelected] = useState<Set<string>>(new Set());
+//
+//   useEffect(() => {
+//     setSelected(new Set(extractPreferenceList(myData).map((p) => p.preferenceName)));
+//   }, [myData]);
+//
+//   const credentialRequest = {
+//     email: userObject?.email,
+//     role: userObject?.role,
+//     usid: userObject?.usid,
+//   };
+//
+//   const toggle = (preferenceName: string) => {
+//     const isSelected = selected.has(preferenceName);
+//     setSelected((prev) => {
+//       const next = new Set(prev);
+//       if (isSelected) next.delete(preferenceName);
+//       else next.add(preferenceName);
+//       return next;
+//     });
+//     const onSettled = () =>
+//       queryClient.invalidateQueries({ queryKey: ["GetMyPreferences"] });
+//     if (isSelected) {
+//       removePreferences.mutate({ credentialRequest, preferenceNames: [preferenceName] }, { onSettled });
+//     } else {
+//       addPreferences.mutate({ credentialRequest, preferenceNames: [preferenceName] }, { onSettled });
+//     }
+//   };
+//
+//   return (
+//     <div className="col gap20">
+//       <div className="col gap6">
+//         <span className="display t24">What are you into?</span>
+//         <span className="muted t14">
+//           Pick topics you enjoy and we'll use them to personalise your feed and
+//           recommend creators. You can update these anytime in Settings.
+//         </span>
+//       </div>
+//       {isLoading && <div className="muted t13">Loading…</div>}
+//       <div
+//         className="grid gap10"
+//         style={{ gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))" }}
+//       >
+//         {all.map((p) => {
+//           const on = selected.has(p.preferenceName);
+//           return (
+//             <button
+//               key={p.preferenceName}
+//               className="row gap8"
+//               style={{
+//                 padding: "11px 14px",
+//                 borderRadius: 12,
+//                 justifyContent: "flex-start",
+//                 background: on ? "var(--blue-a3)" : "var(--fill)",
+//                 border: `1.5px solid ${on ? "var(--blue)" : "transparent"}`,
+//                 fontWeight: on ? 600 : 400,
+//               }}
+//               aria-pressed={on}
+//               onClick={() => toggle(p.preferenceName)}
+//             >
+//               <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>
+//                 {p.imageUrl}
+//               </span>
+//               <span className="t13">{p.preferenceName}</span>
+//             </button>
+//           );
+//         })}
+//       </div>
+//       <div className="row gap10" style={{ justifyContent: "flex-end" }}>
+//         <button className="btn btn-blue btn-sm" onClick={closeModal}>
+//           Done
+//         </button>
+//       </div>
+//     </div>
+//   );
 // }
 
 // TEMP PREVIEW — this is design's original commit's version, verbatim in
 // layout/copy/styling, swapped back in ONLY so it can be viewed live in the
-// running app (the real catalog is empty right now, so the real version
-// below it has nothing to show). Uses local-only useState instead of the
-// deleted S.preferences/S.setPreferences store fields so it compiles — no
-// save/skip here actually persists anything. Revert to REAL_PreferencesModal
-// once reviewed.
+// running app. Uses local-only useState instead of the deleted
+// S.preferences/S.setPreferences store fields so it compiles — no
+// save/skip here actually persists anything. Revert to
+// RealPreferencesModal above once reviewed — the catalog has real data
+// now, so it has something to show.
 const PREF_CATS = [
   { id: "lifestyle", label: "Lifestyle", emoji: "🌿" },
   { id: "fitness", label: "Fitness", emoji: "💪" },

@@ -10,6 +10,19 @@
 // for whoever curates the preference list itself, not something a regular
 // user/creator account should be able to do from their own settings — left
 // out of this page.
+//
+// Backend changed the catalog shape under us (confirmed from a live
+// /preferences/all payload): entries are now just { preferenceName,
+// imageUrl } — no preferenceId. Two things followed from that:
+//   - imageUrl is now a literal emoji character ("💻"), not a URL — the old
+//     <img src={p.imageUrl}> rendered a broken-image icon. Rendered as text
+//     now, same as the design mock already does for its own hardcoded set.
+//   - preferenceName is the only stable identifier left, so selection and
+//     the add/remove request bodies are keyed on it instead of an id.
+//     preferenceNames: string[] on the request body is inferred from that —
+//     profile-service's swagger is 500ing right now so this isn't confirmed
+//     against the actual UserPreferenceRequest schema. If add/remove starts
+//     400ing, that's the first thing to check.
 
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,9 +37,23 @@ import {
 } from "@/hooks/apiHooks";
 
 interface Preference {
-  preferenceId: number;
   preferenceName: string;
   imageUrl?: string;
+}
+
+/** `/all` and `/my` wrap the list differently depending on backend mood —
+ *  seen both a flat array under `data` and `data.preferenceResponses` in
+ *  this app's history. Tries the shapes that have actually shown up rather
+ *  than assuming one. */
+function extractPreferenceList(raw: unknown): Preference[] {
+  const data = (raw as { data?: unknown } | undefined)?.data;
+  if (Array.isArray(data)) return data as Preference[];
+  const nested = (data as { preferenceResponses?: unknown; content?: unknown } | undefined);
+  if (Array.isArray(nested?.preferenceResponses)) {
+    return nested.preferenceResponses as Preference[];
+  }
+  if (Array.isArray(nested?.content)) return nested.content as Preference[];
+  return [];
 }
 
 export default function SettingsPreferencesPage() {
@@ -38,17 +65,13 @@ export default function SettingsPreferencesPage() {
   const addPreferences = useAddPreferences();
   const removePreferences = useRemovePreferences();
 
-  const all: Preference[] =
-    (allData as { data?: { preferenceResponses?: Preference[] } } | undefined)
-      ?.data?.preferenceResponses ?? [];
+  const all: Preference[] = extractPreferenceList(allData);
 
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    const mine =
-      (myData as { data?: { preferenceResponses?: Preference[] } } | undefined)
-        ?.data?.preferenceResponses ?? [];
-    setSelected(new Set(mine.map((p) => p.preferenceId)));
+    const mine = extractPreferenceList(myData);
+    setSelected(new Set(mine.map((p) => p.preferenceName)));
   }, [myData]);
 
   const credentialRequest = {
@@ -57,23 +80,23 @@ export default function SettingsPreferencesPage() {
     usid: userObject?.usid,
   };
 
-  const toggle = (preferenceId: number) => {
-    const isSelected = selected.has(preferenceId);
+  const toggle = (preferenceName: string) => {
+    const isSelected = selected.has(preferenceName);
 
     // Optimistic — flips immediately, reverted on failure rather than
     // waiting on a round trip for what's just a selection toggle.
     setSelected((prev) => {
       const next = new Set(prev);
-      if (isSelected) next.delete(preferenceId);
-      else next.add(preferenceId);
+      if (isSelected) next.delete(preferenceName);
+      else next.add(preferenceName);
       return next;
     });
 
     const revert = () =>
       setSelected((prev) => {
         const next = new Set(prev);
-        if (isSelected) next.add(preferenceId);
-        else next.delete(preferenceId);
+        if (isSelected) next.add(preferenceName);
+        else next.delete(preferenceName);
         return next;
       });
 
@@ -82,12 +105,12 @@ export default function SettingsPreferencesPage() {
 
     if (isSelected) {
       removePreferences.mutate(
-        { credentialRequest, preferenceIds: [preferenceId] },
+        { credentialRequest, preferenceNames: [preferenceName] },
         { onError: revert, onSettled },
       );
     } else {
       addPreferences.mutate(
-        { credentialRequest, preferenceIds: [preferenceId] },
+        { credentialRequest, preferenceNames: [preferenceName] },
         { onError: revert, onSettled },
       );
     }
@@ -117,13 +140,13 @@ export default function SettingsPreferencesPage() {
               style={{ gridTemplateColumns: "repeat(auto-fill, minmax(100px, 1fr))" }}
             >
               {all.map((p) => {
-                const on = selected.has(p.preferenceId);
+                const on = selected.has(p.preferenceName);
                 return (
                   <button
-                    key={p.preferenceId}
+                    key={p.preferenceName}
                     type="button"
                     className="col center gap6"
-                    onClick={() => toggle(p.preferenceId)}
+                    onClick={() => toggle(p.preferenceName)}
                     style={{
                       padding: "14px 8px",
                       borderRadius: 12,
@@ -134,13 +157,12 @@ export default function SettingsPreferencesPage() {
                     }}
                   >
                     {p.imageUrl ? (
-                      <img
-                        src={p.imageUrl}
-                        alt=""
-                        width={44}
-                        height={44}
-                        style={{ borderRadius: "50%", objectFit: "cover" }}
-                      />
+                      <span
+                        aria-hidden="true"
+                        style={{ fontSize: 28, lineHeight: 1 }}
+                      >
+                        {p.imageUrl}
+                      </span>
                     ) : (
                       <div
                         style={{

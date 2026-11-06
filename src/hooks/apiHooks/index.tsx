@@ -75,8 +75,11 @@ export const useFetchLinkedAccounts = (userObject: UserObject) => {
   });
 };
 
-/** GET /profile/preferences/all — the full catalog of selectable interests
- *  (id/name/image each), flat query params rather than a body. */
+/** GET /profile/preferences/all — the full catalog of selectable interests,
+ *  flat query params rather than a body. Entries changed shape under us
+ *  (confirmed from a live payload): { preferenceName, imageUrl } — no
+ *  numeric id anymore, and imageUrl is now a literal emoji character, not
+ *  an actual image URL. preferenceName is the only identifier left. */
 export const useFetchAllPreferences = (userObject?: UserObject) =>
   useGetData({
     url: `profile/preferences/all?email=${encodeURIComponent(userObject?.email ?? "")}&role=${encodeURIComponent(userObject?.role ?? "")}&usid=${encodeURIComponent(userObject?.usid ?? "")}`,
@@ -85,7 +88,7 @@ export const useFetchAllPreferences = (userObject?: UserObject) =>
   });
 
 /** GET /profile/preferences/my — the subset of the catalog this user has
- *  already selected. */
+ *  already selected. Same shape change as /all, above. */
 export const useFetchMyPreferences = (userObject?: UserObject) =>
   useGetData({
     url: `profile/preferences/my?email=${encodeURIComponent(userObject?.email ?? "")}&role=${encodeURIComponent(userObject?.role ?? "")}&usid=${encodeURIComponent(userObject?.usid ?? "")}`,
@@ -94,7 +97,11 @@ export const useFetchMyPreferences = (userObject?: UserObject) =>
   });
 
 /** POST /profile/preferences/add — body: UserPreferenceRequest
- *  { credentialRequest, preferenceIds: number[] }. */
+ *  { credentialRequest, preferenceNames: string[] }. Was preferenceIds:
+ *  number[] — switched to names since /all dropped the numeric id
+ *  (confirmed from a live payload; profile-service's swagger is 500ing
+ *  right now so the request body itself isn't independently confirmed —
+ *  if this starts 400ing, check the field name first). */
 export const useAddPreferences = () =>
   useCustomMutation({
     endpoint: "/profile/preferences/add",

@@ -34,8 +34,10 @@ import React, {
   useState,
 } from "react";
 
+import { useDispatch } from "react-redux";
 import { useAppSelector } from "@/services/hook";
 import type { RootState } from "@/services/store";
+import { logout as logoutAction } from "@/services/features/auth/authSlice";
 import { useAppStore } from "@/lib/core";
 import { useGetData } from "@/hooks/api/use-api";
 import { useFetchProfile } from "@/hooks/apiHooks";
@@ -67,6 +69,7 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
   children,
 }) => {
   const { userObject } = useAppSelector((state: RootState) => state.auth);
+  const dispatch = useDispatch();
   const toast = useAppStore((s) => s.toast);
   const hydrateBlocked = useAppStore((s) => s.hydrateBlocked);
   // Same query _shell.tsx already fires at the app root — react-query
@@ -131,11 +134,32 @@ export const WebSocketProvider: React.FC<WebSocketProviderProps> = ({
     const syncToken = () => setToken(localStorage.getItem("token"));
     window.addEventListener("auth-complete", syncToken);
     window.addEventListener("storage", syncToken);
+    // axios's 401/403 handler clears localStorage and fires this in the
+    // SAME tab — "storage" only fires in OTHER tabs for a same-tab write,
+    // so without this, this tab's `token` state (and therefore the STOMP
+    // connection built from it) never noticed its own forced logout.
+    window.addEventListener("force-logout", syncToken);
     return () => {
       window.removeEventListener("auth-complete", syncToken);
       window.removeEventListener("storage", syncToken);
+      window.removeEventListener("force-logout", syncToken);
     };
   }, []);
+
+  // Same gap, one level up: axios clears the raw localStorage keys on a
+  // forced logout, but nothing dispatched the REDUX logout — and `auth` is
+  // one of the persisted (redux-persist) slices, so `userObject` stayed
+  // truthy in the store (and on the next load) even after the token was
+  // gone. Every `enabled: !!userObject` query mounted at the app root
+  // (this provider's own live/hosts + profile/block, NotificationsContext's
+  // unread-count/list) kept firing against a dead session — which is
+  // exactly what showed up as API error toasts on the login page before
+  // anyone had actually logged in again.
+  useEffect(() => {
+    const onForceLogout = () => dispatch(logoutAction());
+    window.addEventListener("force-logout", onForceLogout);
+    return () => window.removeEventListener("force-logout", onForceLogout);
+  }, [dispatch]);
 
   const [liveCreators, setLiveCreators] = useState<Map<string, LiveCreator>>(
     new Map(),
