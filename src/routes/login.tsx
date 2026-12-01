@@ -21,6 +21,7 @@ import {
 import { showErrorToast } from "@/utils/toastUtils";
 import { useSignIn } from "@/hooks/auth/useSignIn";
 import { useVerifyTwoFactor } from "@/hooks/auth/useVerifyTwoFactor";
+import { useResendTwoFactorCode } from "@/hooks/auth/useResendTwoFactorCode";
 import { useDeviceMetadata } from "@/hooks/auth/use-device-metadata";
 import { getFCMToken } from "@/services/firebase";
 
@@ -48,16 +49,32 @@ export default function Login() {
   const [location, setLocation] = useState<string>("");
   const [, setError] = useState<string | null>(null);
 
-  // Set when auth/login comes back with mfaEnabled: true — gates the app
-  // behind a second "enter your authenticator code" step. Holds the email
-  // the code modal is open for (also doubles as its open/closed flag);
-  // `null` means closed.
-  const [mfaEmail, setMfaEmail] = useState<string | null>(null);
+  // Set when auth/login comes back with an mfaToken — gates the app behind
+  // a second "enter your code" step. Holds the token the code modal is open
+  // for (also doubles as its open/closed flag); `null` means closed.
+  // mfaMethod decides whether the modal shows authenticator-app copy or
+  // email copy (and the resend button).
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaMethod, setMfaMethod] = useState<"AUTHENTICATOR" | "EMAIL">("AUTHENTICATOR");
   const [mfaCode, setMfaCode] = useState("");
   // The exact deviceMeta sent with the login attempt that triggered the MFA
   // gate — reused for the verification call, since TwoFAVerificationRequest
   // requires one too and it should describe the same device/session.
   const lastDeviceMetaRef = useRef<Record<string, unknown> | null>(null);
+
+  // Client-side mirror of the backend's "wait 60s, 4 codes max per sign-in"
+  // rule (confirmed from the backend team) — the backend is still the real
+  // enforcer, this just disables the Resend button instead of letting every
+  // click round-trip into a rejection the user can't see coming.
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendCount, setResendCount] = useState(0);
+  const MAX_RESENDS = 4;
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setInterval(() => setResendCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(t);
+  }, [resendCooldown]);
 
   const { control, handleSubmit, getValues, register } =
     useForm<LoginFormValues>({
@@ -69,16 +86,30 @@ export default function Login() {
       },
     });
 
+  // Shared by both the email/password form and Google sign-in — both hit
+  // the same mfaToken/mfaMethod gate per the backend team.
+  const handleMfaRequired = ({
+    mfaToken: token,
+    mfaMethod: method,
+  }: {
+    mfaToken: string;
+    mfaMethod: "AUTHENTICATOR" | "EMAIL";
+  }) => {
+    setMfaToken(token);
+    setMfaMethod(method);
+    setMfaCode("");
+    setResendCooldown(0);
+    setResendCount(0);
+  };
+
   const signInMutation = useSignIn({
     setNotVerifiedError,
     endpoint: "auth/login",
-    onMfaRequired: ({ email }) => {
-      setMfaEmail(email || getValues("email"));
-      setMfaCode("");
-    },
+    onMfaRequired: handleMfaRequired,
   });
 
   const verifyTwoFactor = useVerifyTwoFactor();
+  const resendTwoFactorCode = useResendTwoFactorCode();
 
   // const dispatch = useDispatch();
   // const setAuthed = useAppStore((state) => state.setAuthed);
@@ -169,14 +200,29 @@ export default function Login() {
   };
 
   const submitMfaCode = () => {
-    if (!mfaEmail || mfaCode.trim().length < 6 || verifyTwoFactor.isPending) {
+    if (!mfaToken || mfaCode.trim().length < 6 || verifyTwoFactor.isPending) {
       return;
     }
     verifyTwoFactor.mutate({
       code: mfaCode,
-      email: mfaEmail,
+      mfaToken,
       deviceMeta: lastDeviceMetaRef.current,
     });
+  };
+
+  const resendMfaCode = () => {
+    if (!mfaToken || resendCooldown > 0 || resendCount >= MAX_RESENDS || resendTwoFactorCode.isPending) {
+      return;
+    }
+    resendTwoFactorCode.mutate(
+      { mfaToken },
+      {
+        onSuccess: () => {
+          setResendCooldown(60);
+          setResendCount((n) => n + 1);
+        },
+      },
+    );
   };
 
   const resendVerificationEmail = () => {
@@ -233,6 +279,7 @@ export default function Login() {
             <SocialAuthButtons
               {...deviceMetadata}
               endpoint="auth/login/oauth2"
+              onMfaRequired={handleMfaRequired}
             />
 
             <div className="authdiv">or with email</div>
@@ -359,11 +406,11 @@ export default function Login() {
         sub="Subscriptions, pay-per-view drops, live gifting and coins — one account, one payout, same day. Creators on Fanation keep the relationship and the revenue."
       />
 
-      {mfaEmail && (
+      {mfaToken && (
         <div
           className="overlay"
           onClick={() => {
-            setMfaEmail(null);
+            setMfaToken(null);
             setMfaCode("");
           }}
         >
@@ -380,8 +427,9 @@ export default function Login() {
                   Enter your 2FA code
                 </div>
                 <div className="muted t13" style={{ lineHeight: 1.5 }}>
-                  Enter the 6-digit code from your authenticator app to finish
-                  signing in to {mfaEmail}.
+                  {mfaMethod === "EMAIL"
+                    ? "We sent a 6-digit code to your email — enter it below to finish signing in."
+                    : "Enter the 6-digit code from your authenticator app to finish signing in."}
                 </div>
               </div>
 
@@ -397,6 +445,13 @@ export default function Login() {
                 }}
               />
 
+              {(verifyTwoFactor.error as any)?.response?.status === 401 && (
+                <div className="t13" style={{ color: "var(--coral-ink)" }}>
+                  This sign-in has expired or been blocked after too many wrong
+                  codes — close this and sign in again.
+                </div>
+              )}
+
               <button
                 type="button"
                 className="btn btn-blue btn-block"
@@ -406,11 +461,28 @@ export default function Login() {
                 {verifyTwoFactor.isPending ? "Verifying…" : "Verify"}
               </button>
 
+              {mfaMethod === "EMAIL" && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-block btn-sm"
+                  disabled={resendCooldown > 0 || resendCount >= MAX_RESENDS || resendTwoFactorCode.isPending}
+                  onClick={resendMfaCode}
+                >
+                  {resendTwoFactorCode.isPending
+                    ? "Sending…"
+                    : resendCount >= MAX_RESENDS
+                      ? "No more codes available — sign in again"
+                      : resendCooldown > 0
+                        ? `Resend code (${resendCooldown}s)`
+                        : "Resend code"}
+                </button>
+              )}
+
               <button
                 type="button"
                 className="btn btn-ghost btn-block"
                 onClick={() => {
-                  setMfaEmail(null);
+                  setMfaToken(null);
                   setMfaCode("");
                 }}
               >

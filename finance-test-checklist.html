@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Finance Module Test Checklist</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  /* Layout: a running checklist grouped into cards per payment flow, with a
+     sticky progress header. Progress + per-section counts are the "data" the
+     page is about, so they get the same visual weight as a dashboard stat. */
+  :root {
+    --bg: #f6f4f0;
+    --surface: #ffffff;
+    --fg: #1c1a17;
+    --muted: #716b62;
+    --line: #e4ddd3;
+    --accent: #2f5d50;
+    --accent-soft: #e4efe9;
+    --warn: #9a5b12;
+    --warn-soft: #fbead3;
+    --crit: #a3362c;
+    --crit-soft: #f8e2df;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #15140f;
+      --surface: #1f1d17;
+      --fg: #efe9df;
+      --muted: #a39b8d;
+      --line: #35312a;
+      --accent: #74c2a8;
+      --accent-soft: #223129;
+      --warn: #e3ac5e;
+      --warn-soft: #332714;
+      --crit: #e2847a;
+      --crit-soft: #352019;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15140f;
+    --surface: #1f1d17;
+    --fg: #efe9df;
+    --muted: #a39b8d;
+    --line: #35312a;
+    --accent: #74c2a8;
+    --accent-soft: #223129;
+    --warn: #e3ac5e;
+    --warn-soft: #332714;
+    --crit: #e2847a;
+    --crit-soft: #352019;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "Inter", system-ui, sans-serif;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  h1, h2, .display {
+    font-family: "Space Grotesk", system-ui, sans-serif;
+    text-wrap: balance;
+  }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+
+  .wrap {
+    max-width: 760px;
+    margin: 0 auto;
+    padding-block: 28px 64px;
+  }
+
+  header.top {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 5;
+    background: var(--bg);
+    padding-block: 14px 16px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .eyebrow {
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 600;
+    margin: 0 0 6px;
+  }
+  h1 {
+    font-size: clamp(22px, 5vw, 28px);
+    font-weight: 700;
+    margin: 0 0 14px;
+    letter-spacing: -0.01em;
+  }
+
+  .progress-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .progress-track {
+    flex: 1;
+    min-width: 0;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    width: 0%;
+    transition: width 0.25s ease;
+  }
+  .progress-count {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .progress-count b { color: var(--fg); }
+
+  .reset-btn {
+    margin-top: 10px;
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 12px;
+    text-decoration: underline;
+    cursor: pointer;
+    padding: 4px 0;
+    font-family: inherit;
+  }
+  .reset-btn:hover { color: var(--fg); }
+
+  section.group {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    margin-bottom: 16px;
+    overflow: hidden;
+  }
+  .group-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .group-head h2 {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0;
+  }
+  .group-count {
+    font-size: 12px;
+    color: var(--muted);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  ul.items { list-style: none; margin: 0; padding: 4px 6px; }
+  .item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 11px 12px;
+    border-radius: 9px;
+  }
+  .item:hover { background: var(--accent-soft); }
+
+  .item input[type="checkbox"] {
+    appearance: none;
+    width: 19px;
+    height: 19px;
+    margin: 2px 0 0;
+    flex: none;
+    border: 1.6px solid var(--line);
+    border-radius: 5px;
+    background: var(--surface);
+    cursor: pointer;
+    position: relative;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .item input[type="checkbox"]:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .item input[type="checkbox"]:checked::after {
+    content: "";
+    position: absolute;
+    left: 5px;
+    top: 1px;
+    width: 6px;
+    height: 10px;
+    border: solid var(--surface);
+    border-width: 0 2px 2px 0;
+    transform: rotate(40deg);
+  }
+  .item input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  label.body {
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+    line-height: 1.45;
+  }
+  .item.done label.body .step { color: var(--muted); text-decoration: line-through; }
+  .step { font-size: 14.5px; font-weight: 500; display: block; }
+  .watch {
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .watch b.note { color: var(--fg); font-weight: 600; }
+
+  .tag {
+    flex: none;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    padding: 3px 7px;
+    border-radius: 999px;
+    margin-top: 2px;
+  }
+  .tag.core { background: var(--accent-soft); color: var(--accent); }
+  .tag.edge { background: var(--warn-soft); color: var(--warn); }
+  .tag.regress { background: var(--crit-soft); color: var(--crit); }
+  .tag.pending { background: var(--line); color: var(--muted); }
+
+  footer {
+    margin-top: 28px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+  footer code {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 11.5px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <p class="eyebrow">fanation-client · finance-module</p>
+    <h1>Finance Module Test Checklist</h1>
+    <div class="progress-row">
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-count" id="progressCount"><b>0</b> / 0</div>
+    </div>
+    <button class="reset-btn" id="resetBtn" type="button">Reset all checks</button>
+  </header>
+
+  <div id="groups"></div>
+
+  <footer>
+    Checks are saved in this browser only. Items marked <span class="tag edge" style="padding:2px 6px;">edge</span> are failure-path tests (abandon, decline, timeout, unsupported currency) — just as important as the happy path. Items marked <span class="tag regress" style="padding:2px 6px;">regression</span> re-test backend bugs that were previously found and escalated (email-required, planPass, wallet-currency mismatch, verify-returns-FAILED). Items marked <span class="tag pending" style="padding:2px 6px;">pending</span> are backend-available but not yet wired into this app's UI, or deliberately left mocked.
+  </footer>
+
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var DATA = [
+    {
+      title: "Wallet &amp; earnings (read-only)",
+      items: [
+        { step: "Open /wallet while logged in as a fan.", watch: "Coin balance, available balance, and reserved amount are real numbers from GET finances/wallet, shown in whatever currency the wallet actually reports — not hardcoded figures.", tag: "core" },
+        { step: "Check the home-page “Your wallet” rail card.", watch: "Real coin balance + available balance from the same GET finances/wallet call — no leftover $4,280 placeholder.", tag: "core" },
+        { step: "Scroll the wallet transaction list to the bottom.", watch: "Next page loads from GET finances/wallet/transactions — infinite scroll keeps working past the first 20 rows.", tag: "core" },
+        { step: "Open /studio/earnings as a creator.", watch: "Available balance and transaction history match the same wallet data, scoped to that creator's account.", tag: "core" }
+      ]
+    },
+    {
+      title: "Buy coins (multi-currency)",
+      items: [
+        { step: "Open Buy Coins and find the “Pay in” currency dropdown above the packs.", watch: "A currency selector is present, defaulting to a real currency — not hardcoded to one fixed currency anymore.", tag: "core" },
+        { step: "Switch the currency in the dropdown.", watch: "Pack prices, the custom-amount input prefix, and every coin count recompute from a fresh GET finances/coins/rates/{currency} call for the newly selected currency.", tag: "core" },
+        { step: "Pick a currency the backend has no fx-rate configured for.", watch: "An inline “Exchange rate not available for X — try another currency” message appears, and Buy stays disabled instead of silently computing something wrong.", tag: "edge" },
+        { step: "Enter a custom amount in the selected currency instead of a preset pack.", watch: "Coin total updates live and the Buy button only enables once the amount is valid.", tag: "core" },
+        { step: "Confirm the purchase and complete payment in the new tab.", watch: "A new tab opens to checkout; the modal flips to “waiting” and auto-resolves to success within ~3 seconds of completing payment, with no manual refresh.", tag: "core" },
+        { step: "Check the wallet coin balance right after a successful purchase.", watch: "Balance reflects the new coins without a page reload.", tag: "core" },
+        { step: "Start a purchase, then close the checkout tab without paying.", watch: "After ~2 minutes of polling, the modal shows “still processing” with a Try again button instead of hanging forever.", tag: "edge" },
+        { step: "Complete a purchase with a decline test card.", watch: "The real failure message from the verify response surfaces inline, not a generic error.", tag: "edge" },
+        { step: "Retry a purchase after a failure using the Try again button.", watch: "A fresh payment reference/checkout URL is issued — it doesn't reuse the dead one.", tag: "edge" }
+      ]
+    },
+    {
+      title: "Payment provider choice (Paystack vs Monnify)",
+      items: [
+        { step: "Open Buy Coins or Subscribe and look at the “Pay with” provider cards.", watch: "The selected provider now has a visibly thicker border, a stronger background tint, and a checkmark icon — should be obvious at a glance which one is picked, not just a faint border-color difference.", tag: "core" },
+        { step: "Select Monnify and complete a coin purchase or subscription.", watch: "The new tab opens to a Monnify sandbox checkout page, not Paystack's — confirms the `provider` field is actually reaching the backend correctly.", tag: "core" },
+        { step: "Switch providers after already starting a purchase once (reset via Try again), then pay with the other provider.", watch: "No leftover state from the first provider's attempt leaks into the second one's request.", tag: "edge" }
+      ]
+    },
+    {
+      title: "Subscribe to a creator (multi-currency quote)",
+      items: [
+        { step: "Visit a creator profile that has a monthly fee set.", watch: "The “Monthly” price row shows, and a “Pay in” currency dropdown appears below it.", tag: "core" },
+        { step: "Watch the modal right after it opens, before touching anything.", watch: "A GET finances/payments/quote call fires automatically for the default currency — “Fetching price…” shows briefly, then both the “Monthly” row (plan's own currency) and a new “You pay” row (converted amount + rate) populate from the real quote.", tag: "core" },
+        { step: "Switch the “Pay in” currency.", watch: "A fresh quote call fires for the new currency; “You pay” and the Subscribe button's price both update to match — never computed client-side.", tag: "core" },
+        { step: "Pick a currency with no configured fx-rate.", watch: "Inline “Exchange rate not available for X” error; Subscribe button stays disabled (shows “Fetching price…” / disabled, never a wrong amount).", tag: "edge" },
+        { step: "Visit a creator profile with no price configured.", watch: "Copy clearly says a price hasn't been set; no currency picker or quote call fires.", tag: "core" },
+        { step: "Complete a subscribe payment end to end.", watch: "Toast reads “Subscribed to @username” and shows a renewal date once passes/verify resolves right after.", tag: "core" },
+        { step: "Check /subscriptions right after a successful subscribe.", watch: "The creator appears in the list — confirms subscriptions/subscribe/{username}?planPass=... was accepted, not rejected with a 400.", tag: "core" },
+        { step: "Revisit a creator you're already subscribed to.", watch: "Subscribe button reflects “Subscribed” / is disabled rather than offering to pay again.", tag: "core" },
+        { step: "Subscribe from the LiveStreamPage view of the same creator.", watch: "Same currency picker, quote, and copy as the profile page's Subscribe modal.", tag: "core" }
+      ]
+    },
+    {
+      title: "Gift &amp; tip (peer-to-peer coins)",
+      items: [
+        { step: "Open the Gift modal on a post or profile with enough coin balance.", watch: "Sending completes with no checkout tab — it's a direct finances/coins/transfers call, resolved in one request. No currency involved; this is a pure coin transfer.", tag: "core" },
+        { step: "Open the Tip modal and check the preset buttons.", watch: "Preset amounts and the “Send … tip” button both show a real formatted currency amount (still the app's own display currency for tips, unrelated to Buy Coins'/Subscribe's new picker), with the coin amount computed from the live coin rate.", tag: "core" },
+        { step: "Send a tip with sufficient balance.", watch: "Toast confirms the coin amount sent; copy says the tip is paid from your coin balance, not billed to a card.", tag: "core" },
+        { step: "Try to Gift or Tip with insufficient coin balance.", watch: "You're redirected straight into the Buy Coins modal instead of the transfer silently failing.", tag: "edge" },
+        { step: "Check the recipient's wallet after a Gift/Tip.", watch: "If you have a second test account, confirm the coins actually landed on the recipient's side.", tag: "edge" }
+      ]
+    },
+    {
+      title: "Live stream gifting",
+      items: [
+        { step: "Join a creator's live stream as a viewer.", watch: "Subscribe button in the live view matches the creator-profile behavior (currency picker, quote, real price / Subscribed state).", tag: "core" },
+        { step: "Send a gift from the live chat gift buttons.", watch: "The gift line only appears in chat after the coin transfer actually succeeds — it's no longer instant/optimistic-only.", tag: "core" },
+        { step: "Send a live gift with insufficient coin balance.", watch: "Same Buy Coins redirect as the regular Gift modal, not a silent failure mid-stream.", tag: "edge" }
+      ]
+    },
+    {
+      title: "Withdrawals / payouts",
+      items: [
+        { step: "Open /studio/payouts as a creator.", watch: "Real available balance from GET finances/wallet — no hardcoded $4,280.", tag: "core" },
+        { step: "Click Withdraw and fill in amount, bank code, and account number.", watch: "There's no “saved accounts” list or picker anymore — bank code and account number are entered fresh every time, since the backend has no saved-payout-method endpoint. A short note explains where to find your bank's code.", tag: "core" },
+        { step: "Submit a withdrawal request within your available balance.", watch: "Calls POST finances/withdrawals with a fresh Idempotency-Key header; toast confirms the amount and the real status the backend returned (e.g. PENDING), not an assumed “success.”", tag: "core" },
+        { step: "Try to withdraw more than your available balance.", watch: "Inline “Exceeds your available balance” error; submit button stays disabled.", tag: "edge" },
+        { step: "Check the withdrawal history list on /studio/payouts after a request.", watch: "A new row appears with the real reference, status, and destination bank details from GET finances/withdrawals.", tag: "core" },
+        { step: "Check the “Payout requests” section on /wallet as a creator.", watch: "Mirrors the same real withdrawal history as /studio/payouts.", tag: "core" },
+        { step: "Click Cancel on a pending withdrawal row.", watch: "Calls POST withdrawals/{reference}/cancel. If the backend rejects it (e.g. already processed), the rejection reason surfaces via toast rather than failing silently — the frontend doesn't guess which statuses are cancelable, the backend decides.", tag: "edge" }
+      ]
+    },
+    {
+      title: "Reverify transactions",
+      items: [
+        { step: "Find a transaction with status PENDING or PROCESSING in /wallet or /studio/earnings history.", watch: "A “Reverify” button appears next to it, but only for COIN_PURCHASE, SUBSCRIPTION_PAYMENT, or DEPOSIT types — never for COIN_TRANSFER (gifts/tips) or WITHDRAWAL rows, which don't go through finances/payments at all.", tag: "core" },
+        { step: "Click Reverify.", watch: "Re-calls POST finances/payments/{reference}/verify, shows the updated status via toast (success/failure/still-processing), and the row + wallet balance refresh without a page reload.", tag: "core" },
+        { step: "Check an already-SUCCESSFUL transaction.", watch: "No Reverify button — nothing left to re-check.", tag: "core" },
+        { step: "(Temporary — enabled for testing, flagged to revert in code) Check a FAILED transaction.", watch: "Reverify currently also shows here. This is a deliberate temporary change in reverify-button.tsx — remember to ask for it to be reverted to PENDING/PROCESSING-only once testing is done.", tag: "pending" }
+      ]
+    },
+    {
+      title: "Status colors",
+      items: [
+        { step: "Compare withdrawal-status badges across a few different statuses on /studio/payouts and /wallet.", watch: "Colors are now semantic: mint/green for success or completed, coral/red for failed, rejected, reversed, or cancelled, blue for pending or processing, and amber only as a fallback for a status that doesn't match any of those.", tag: "core" }
+      ]
+    },
+    {
+      title: "Regression checks (previously escalated backend bugs)",
+      items: [
+        { step: "Attempt a purchase/subscribe on the account that once hit “Email Address is required.”", watch: "Should be gone — every payment call now sends the signed-in user's email automatically. A genuinely email-less account gets a clear local message instead of the raw Paystack error.", tag: "regress" },
+        { step: "Subscribe end to end and confirm it actually shows up under /subscriptions.", watch: "Confirms the planPass fix is holding — subscribing used to silently call an endpoint that would 400 once planPass became required.", tag: "regress" },
+        { step: "Check GET finances/wallet's `currency` field on an account that's paid in multiple currencies.", watch: "If it's still stuck on one currency (e.g. “USD”) regardless of what's actually been paid, that's the backend wallet-currency data issue already flagged to the backend team — not something the frontend can fix by relabeling it.", tag: "regress" },
+        { step: "If Paystack/Monnify shows a payment as genuinely successful, check whether finances/payments/{reference}/verify agrees.", watch: "If verify still returns FAILED for a real success, that's the backend reconciliation bug already escalated. Use the new Reverify button to re-check without starting a whole new payment.", tag: "regress" }
+      ]
+    },
+    {
+      title: "Still mocked / not yet wired",
+      items: [
+        { step: "Open PPV (pay-to-unlock) on a locked post.", watch: "Still uses local mock coins, by design — there's no content-linked spend endpoint in the finance spec.", tag: "pending" },
+        { step: "Open the paid-message composer.", watch: "Same as PPV — expected to remain mocked/disabled.", tag: "pending" },
+        { step: "Look for an admin dashboard anywhere in this app (withdrawal approvals, manual wallet adjustments, fx-rate management, provider/transaction lookups).", watch: "There isn't one in this codebase — the admin-only finance endpoints have no frontend here to wire into.", tag: "pending" },
+        { step: "Look for a “change my wallet currency” option anywhere in settings or /wallet.", watch: "The one-time wallet-currency-change endpoints (GET/POST finances/wallet/currency-change, cancel) are live on the backend but have no UI yet — not built until explicitly requested.", tag: "pending" },
+        { step: "Look for in-app purchase / App Store or Play Store billing anywhere in the coin or subscription flows.", watch: "RevenueCat integration is still pending on the backend, and it's mobile-IAP-only — was never going to have a web UI counterpart here.", tag: "pending" },
+        { step: "Check whether Flutterwave shows up as a provider option anywhere.", watch: "Deliberately left out for now — only Paystack and Monnify are enabled. Don't file this as a bug.", tag: "pending" }
+      ]
+    }
+  ];
+
+  var groupsEl = document.getElementById("groups");
+  var progressFill = document.getElementById("progressFill");
+  var progressCount = document.getElementById("progressCount");
+  var resetBtn = document.getElementById("resetBtn");
+
+  var STORAGE_KEY = "finance-test-checklist:v2";
+
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveState(state) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {
+      /* private window / blocked storage — checks just won't persist */
+    }
+  }
+
+  var state = loadState();
+  var totalItems = 0;
+
+  DATA.forEach(function (group, gi) {
+    var section = document.createElement("section");
+    section.className = "group";
+
+    var head = document.createElement("div");
+    head.className = "group-head";
+    var h2 = document.createElement("h2");
+    h2.innerHTML = group.title;
+    var count = document.createElement("span");
+    count.className = "group-count mono";
+    count.id = "group-count-" + gi;
+    head.appendChild(h2);
+    head.appendChild(count);
+    section.appendChild(head);
+
+    var ul = document.createElement("ul");
+    ul.className = "items";
+
+    group.items.forEach(function (item, ii) {
+      totalItems++;
+      var id = "chk-" + gi + "-" + ii;
+      var li = document.createElement("li");
+      li.className = "item";
+
+      var checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.id = id;
+      checkbox.checked = !!state[id];
+      if (checkbox.checked) li.classList.add("done");
+
+      var label = document.createElement("label");
+      label.className = "body";
+      label.htmlFor = id;
+
+      var stepEl = document.createElement("span");
+      stepEl.className = "step";
+      stepEl.textContent = item.step;
+
+      var watchEl = document.createElement("span");
+      watchEl.className = "watch";
+      watchEl.innerHTML = "<b class=\"note\">Watch for:</b> " + item.watch;
+
+      label.appendChild(stepEl);
+      label.appendChild(watchEl);
+
+      var TAG_LABELS = { regress: "regression", pending: "pending", core: "core", edge: "edge" };
+      var tag = document.createElement("span");
+      tag.className = "tag " + item.tag;
+      tag.textContent = TAG_LABELS[item.tag] || item.tag;
+
+      li.appendChild(checkbox);
+      li.appendChild(label);
+      li.appendChild(tag);
+      ul.appendChild(li);
+
+      checkbox.addEventListener("change", function () {
+        state[id] = checkbox.checked;
+        li.classList.toggle("done", checkbox.checked);
+        saveState(state);
+        updateProgress();
+        updateGroupCount(gi);
+      });
+    });
+
+    section.appendChild(ul);
+    groupsEl.appendChild(section);
+  });
+
+  function updateGroupCount(gi) {
+    var group = DATA[gi];
+    var done = 0;
+    group.items.forEach(function (item, ii) {
+      if (state["chk-" + gi + "-" + ii]) done++;
+    });
+    var el = document.getElementById("group-count-" + gi);
+    if (el) el.textContent = done + " / " + group.items.length;
+  }
+
+  function updateProgress() {
+    var done = 0;
+    DATA.forEach(function (group, gi) {
+      group.items.forEach(function (item, ii) {
+        if (state["chk-" + gi + "-" + ii]) done++;
+      });
+    });
+    var pct = totalItems ? Math.round((done / totalItems) * 100) : 0;
+    progressFill.style.width = pct + "%";
+    progressCount.innerHTML = "<b>" + done + "</b> / " + totalItems;
+  }
+
+  DATA.forEach(function (_, gi) { updateGroupCount(gi); });
+  updateProgress();
+
+  resetBtn.addEventListener("click", function () {
+    state = {};
+    saveState(state);
+    document.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
+      cb.checked = false;
+      cb.closest(".item").classList.remove("done");
+    });
+    DATA.forEach(function (_, gi) { updateGroupCount(gi); });
+    updateProgress();
+  });
+})();
+</script>
+</body>
+</html>

@@ -7,7 +7,6 @@ import type {
   NotifItem,
   Post,
   PostType,
-  TxItem,
 } from "./types";
 
 /** Deterministic hash — drives generated numbers and mesh placeholder art. */
@@ -463,25 +462,6 @@ export const NOTIF_SEED: NotifItem[] = [
     text: "Your $2,480 payout was sent",
     time: "1d ago",
   },
-];
-
-export const TX_SEED: TxItem[] = [
-  {
-    t: "Coin pack — 5,000 coins",
-    s: "Card · Paystack",
-    a: "-$49.00",
-    d: "Today",
-    coin: "+5,000",
-  },
-  { t: "Gift to Elena on live", s: "Coins", a: "", d: "Today", coin: "-500" },
-  {
-    t: "Subscription — Sofia Amara",
-    s: "Card · monthly",
-    a: "-$12.00",
-    d: "Yesterday",
-    coin: "",
-  },
-  { t: "Unlock PPV — Marcus T.", s: "Coins", a: "", d: "2d ago", coin: "-150" },
 ];
 
 export const SEED_COMMENTS: Array<[string, string, string]> = [

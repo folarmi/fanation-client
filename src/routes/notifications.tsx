@@ -5,16 +5,30 @@ import {
   type NotificationItem,
 } from "@/context/NotificationsContext";
 import { InfiniteLoader } from "@/components/infinite-loader";
+import { postPath } from "@/components/post-card";
 import { formatTimeAgo } from "@/utils/helper";
 
-// entityType -> where tapping a notification should go. Only "SUBSCRIPTION"
-// is confirmed from a real payload; anything else just marks the
-// notification read without navigating, rather than guessing a route for
-// an entityType that hasn't actually been seen.
+// entityType -> where tapping a notification should go. Backend confirmed
+// entityId is the referenced thing's id and entityType says what kind
+// ("content", "payment", "subscription" were the given examples) — matched
+// lowercase since that's how the backend wrote them, not the uppercase
+// "SUBSCRIPTION" this used to check for (which the real payload would never
+// match, silently making every notification unclickable). Anything else
+// still just marks read without navigating rather than guessing a route for
+// an entityType that hasn't actually been confirmed.
 function entityHref(n: NotificationItem): string | null {
-  switch (n.entityType) {
-    case "SUBSCRIPTION":
+  const type = n.entityType?.toLowerCase();
+  switch (type) {
+    case "subscription":
       return "/subscriptions";
+    case "content":
+      return n.entityId ? postPath(n.entityId) : null;
+    case "payment":
+      return "/wallet";
+    // New PROFILE_VIEWED type ("@user viewed your profile") — entityId is
+    // the viewer's username, so tapping it opens their profile.
+    case "profile":
+      return n.entityId ? `/creator/${n.entityId}` : null;
     default:
       return null;
   }

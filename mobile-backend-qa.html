@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Mobile/Backend Q&amp;A</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f6f4f0;
+    --surface: #ffffff;
+    --fg: #1c1a17;
+    --muted: #716b62;
+    --line: #e4ddd3;
+    --accent: #2f5d50;
+    --accent-soft: #e4efe9;
+    --warn: #9a5b12;
+    --warn-soft: #fbead3;
+    --crit: #a3362c;
+    --crit-soft: #f8e2df;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #15140f; --surface: #1f1d17; --fg: #efe9df; --muted: #a39b8d;
+      --line: #35312a; --accent: #74c2a8; --accent-soft: #223129;
+      --warn: #e3ac5e; --warn-soft: #332714; --crit: #e2847a; --crit-soft: #352019;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15140f; --surface: #1f1d17; --fg: #efe9df; --muted: #a39b8d;
+    --line: #35312a; --accent: #74c2a8; --accent-soft: #223129;
+    --warn: #e3ac5e; --warn-soft: #332714; --crit: #e2847a; --crit-soft: #352019;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "Inter", system-ui, sans-serif;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    line-height: 1.5;
+  }
+  h1, h2, .display { font-family: "Space Grotesk", system-ui, sans-serif; text-wrap: balance; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+
+  .wrap { max-width: 860px; margin: 0 auto; padding-block: 36px 64px; }
+
+  .eyebrow {
+    font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--muted); font-weight: 600; margin: 0 0 8px;
+  }
+  h1 { font-size: clamp(24px, 5vw, 32px); font-weight: 700; margin: 0 0 10px; letter-spacing: -0.01em; }
+  .lead { color: var(--muted); font-size: 14.5px; max-width: 62ch; margin-bottom: 8px; }
+  .asof { font-size: 12.5px; color: var(--muted); margin-bottom: 32px; }
+
+  .legend { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 36px; }
+
+  h2 {
+    font-size: 18px; font-weight: 700; margin: 0 0 14px;
+    padding-top: 28px; border-top: 1px solid var(--line);
+  }
+  section:first-of-type h2 { border-top: none; padding-top: 0; }
+
+  .qa-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .qa-table th {
+    text-align: left;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 600;
+    padding: 10px 14px;
+    background: var(--accent-soft);
+    border-bottom: 1px solid var(--line);
+  }
+  .qa-table td {
+    padding: 13px 14px;
+    font-size: 13.5px;
+    vertical-align: top;
+    border-bottom: 1px solid var(--line);
+  }
+  .qa-table tr:last-child td { border-bottom: none; }
+  .qa-table .num {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    color: var(--muted);
+    width: 28px;
+  }
+  .qa-table .q { width: 30%; font-weight: 500; }
+  .qa-table .a { width: 42%; }
+  code {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 12px;
+  }
+
+  .status {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+  .status.answered { background: var(--accent-soft); color: var(--accent); }
+  .status.partial { background: var(--warn-soft); color: var(--warn); }
+  .status.open { background: var(--crit-soft); color: var(--crit); }
+
+  section { margin-bottom: 4px; }
+
+  @media (max-width: 640px) {
+    .qa-table, .qa-table thead, .qa-table tbody, .qa-table tr { display: block; }
+    .qa-table thead { display: none; }
+    .qa-table tr { border-bottom: 1px solid var(--line); padding: 12px 14px; }
+    .qa-table tr:last-child { border-bottom: none; }
+    .qa-table td { display: block; border-bottom: none; padding: 3px 0; width: auto !important; }
+    .qa-table td.num::before { content: "Q"; margin-right: 4px; }
+    .qa-table td.q::before { content: "Question: "; color: var(--muted); font-weight: 600; }
+    .qa-table td.a::before { content: "Answer: "; color: var(--muted); font-weight: 600; }
+    .qa-table td.status-cell::before { content: ""; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <p class="eyebrow">Fanation · platform</p>
+  <h1>Mobile/Backend Q&amp;A</h1>
+  <p class="lead">Compiled from a mobile-developer Q&amp;A thread, answered by the backend team (Codam). Organized by topic, with the original question, the answer given, and whether it's resolved or still open.</p>
+  <p class="asof">As of 2026-11-26</p>
+
+  <div class="legend">
+    <span class="status answered">Answered</span>
+    <span class="status partial">Partially answered</span>
+    <span class="status open">Open / needs follow-up</span>
+  </div>
+
+  <section>
+    <h2>Notifications</h2>
+    <table class="qa-table">
+      <thead><tr><th class="num">#</th><th class="q">Question</th><th class="a">Answer</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="num">1</td>
+          <td class="q">Full list of notification <code>type</code> values?</td>
+          <td class="a">21-value <code>NotificationType</code> enum, each tagged with a category and an icon hint: COMMENT_LIKED, COMMENT_REPLIED, NEW_SUBSCRIBER, SUBSCRIPTION_EXPIRED, CREATOR_WENT_LIVE, CONTENT_REPOSTED, MENTIONED, POST_LIKED, POST_COMMENTED, COINS_RECEIVED, PAYOUT_SENT, PAYMENT_RECEIVED, PAYMENT_FAILED, REFUND_PROCESSED, WITHDRAWAL_FAILED, COINS_SENT, COIN_TIP_RECEIVED, LIVE_GIFT_RECEIVED, PPV_UNLOCKED, NEW_FOLLOWER, MILESTONE_REACHED.</td>
+          <td class="status-cell"><span class="status answered">Answered</span></td>
+        </tr>
+        <tr>
+          <td class="num">2</td>
+          <td class="q">What do <code>entityType</code> / <code>entityId</code> point to?</td>
+          <td class="a"><code>entityId</code> is the referenced entity's id (e.g. the post that was liked); <code>entityType</code> is what kind of entity it is (e.g. content, payment, subscription).</td>
+          <td class="status-cell"><span class="status answered">Answered</span></td>
+        </tr>
+        <tr>
+          <td class="num">3</td>
+          <td class="q">Endpoint to register a device push token (FCM)?</td>
+          <td class="a">Pass it via the login endpoint, or <code>POST notifications/sync-fcm-token</code>.</td>
+          <td class="status-cell"><span class="status answered">Answered</span></td>
+        </tr>
+        <tr>
+          <td class="num">4</td>
+          <td class="q">Does the push payload carry the same <code>type</code> / <code>entityType</code> / <code>entityId</code> as the notifications list?</td>
+          <td class="a">Yes.</td>
+          <td class="status-cell"><span class="status answered">Answered</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Realtime / Websocket</h2>
+    <table class="qa-table">
+      <thead><tr><th class="num">#</th><th class="q">Question</th><th class="a">Answer</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="num">5</td>
+          <td class="q">Live start/stop events come through as either <code>CREATOR_LIVE_STARTED</code> or <code>CREATOR_STARTED_LIVE</code> (same for ENDED) &mdash; settle on one name?</td>
+          <td class="a">&ldquo;No, that's not true&rdquo; &mdash; disputes that both names are actually sent.</td>
+          <td class="status-cell"><span class="status open">Open</span></td>
+        </tr>
+        <tr>
+          <td class="num">6</td>
+          <td class="q">Online/presence payloads use different keys at different times (<code>online</code>, <code>isOnline</code>, <code>active</code>, <code>status: "ONLINE"</code>) &mdash; one consistent field?</td>
+          <td class="a">&ldquo;What endpoint?&rdquo;</td>
+          <td class="status-cell"><span class="status open">Open</span></td>
+        </tr>
+        <tr>
+          <td class="num">7</td>
+          <td class="q">Chat reply-to field also varies (<code>replyToPublicId</code>, <code>replyToId</code>, <code>parentPublicId</code>, etc.) &mdash; lock to one name?</td>
+          <td class="a">&ldquo;Do you mean the response or request? Please share a swagger screenshot.&rdquo;</td>
+          <td class="status-cell"><span class="status open">Open</span></td>
+        </tr>
+        <tr>
+          <td class="num">8</td>
+          <td class="q">Any plans for read-receipt or typing-indicator events?</td>
+          <td class="a">No plans for now. Could be implemented before going live if there's time, otherwise after launch.</td>
+          <td class="status-cell"><span class="status answered">Answered</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Subscriptions</h2>
+    <table class="qa-table">
+      <thead><tr><th class="num">#</th><th class="q">Question</th><th class="a">Answer</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="num">9</td>
+          <td class="q">Does <code>passCode</code> come back on every successful payment verify, or only the first time for a given reference?</td>
+          <td class="a">Yes, every success response includes it. Automatic subscription creation after a successful payment has now been implemented server-side &mdash; <code>passCode</code> is a fallback, used only to create the subscription manually if it doesn't reflect in time.</td>
+          <td class="status-cell"><span class="status answered">Answered</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Creators / Search</h2>
+    <table class="qa-table">
+      <thead><tr><th class="num">#</th><th class="q">Question</th><th class="a">Answer</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="num">10</td>
+          <td class="q">Can <code>profile/creators</code> include a category/tag and an earnings stat per creator, so Explore can show them?</td>
+          <td class="a">&ldquo;Do you mean filter by preference?&rdquo; &mdash; a dedicated creator-earnings-stat endpoint was expected the next day.</td>
+          <td class="status-cell"><span class="status partial">Partially answered</span></td>
+        </tr>
+        <tr>
+          <td class="num">11</td>
+          <td class="q">Search by category (e.g. <code>search=Fitness</code>) sometimes returns <code>data</code> as an object instead of a list &mdash; can that be made consistent?</td>
+          <td class="a">By design: a list is only returned when multiple matches are found; a single match returns a bare object.</td>
+          <td class="status-cell"><span class="status answered">Answered</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>History Endpoints</h2>
+    <table class="qa-table">
+      <thead><tr><th class="num">#</th><th class="q">Question</th><th class="a">Answer</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="num">12</td>
+          <td class="q">Can you confirm the response shape for <code>GET contents/history/watches</code> and <code>GET contents/history/likes</code>? Currently assumed to match the main feed envelope, never confirmed against a real response.</td>
+          <td class="a">&ldquo;Confirm and compare from the endpoint response.&rdquo;</td>
+          <td class="status-cell"><span class="status open">Open</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Wallet</h2>
+    <table class="qa-table">
+      <thead><tr><th class="num">#</th><th class="q">Question</th><th class="a">Answer</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="num">13</td>
+          <td class="q">What do <code>availableBalance</code> / <code>balance</code> / <code>reservedAmount</code> actually mean on <code>GET finances/wallet</code>?</td>
+          <td class="a"><code>reservedAmount</code> holds balance that hasn't been fully reconciled &mdash; e.g. a withdrawal the payment gateway hasn't processed yet. It's most important to the backend service; clients can choose not to display it to users.</td>
+          <td class="status-cell"><span class="status answered">Answered</span></td>
+        </tr>
+        <tr>
+          <td class="num">14</td>
+          <td class="q">For the wallet currency-change flow, what are the actual status values?</td>
+          <td class="a">Currency can only be changed once (lifetime), and needs admin approval after a 7-day wait. Status values: <code>REQUESTED</code>, <code>EXECUTED</code>, <code>REJECTED</code>, <code>CANCELLED</code>.</td>
+          <td class="status-cell"><span class="status answered">Answered</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+</div>
+</body>
+</html>

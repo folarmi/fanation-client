@@ -26,6 +26,22 @@ import { useT } from "@/lib/core";
 import type { CreatorUser } from "@/utils/types";
 import type { RawContent } from "@/lib/adapters/content";
 
+// Backend confirmed (re: profile/creators?search=category, but the same team
+// writes profile/users?search= and contents?search= too, so the same
+// convention is defended against here rather than assumed endpoint-specific):
+// a search only returns a list/Page when MULTIPLE results match — a single
+// match comes back as a bare object, not a one-item array. Reading
+// `data.content` unconditionally would silently show "no results" for a
+// search that actually found exactly one hit.
+function normalizeSearchHits<T>(data: unknown): T[] {
+  if (!data || typeof data !== "object") return [];
+  const obj = data as Record<string, unknown>;
+  if (Array.isArray(obj.content)) return obj.content as T[];
+  if (Array.isArray(data)) return data as T[];
+  // Not a Page wrapper and not an array — a lone match returned bare.
+  return Object.keys(obj).length > 0 ? [obj as T] : [];
+}
+
 export function SearchResults() {
   const t = useT();
   const navigate = useNavigate();
@@ -62,12 +78,12 @@ export function SearchResults() {
     enabled: debounced.length > 0,
   });
 
-  const creators: CreatorUser[] =
-    (creatorsData as { data?: { content?: CreatorUser[] } } | undefined)?.data
-      ?.content ?? [];
-  const posts: RawContent[] =
-    (postsData as { data?: { content?: RawContent[] } } | undefined)?.data
-      ?.content ?? [];
+  const creators: CreatorUser[] = normalizeSearchHits<CreatorUser>(
+    (creatorsData as { data?: unknown } | undefined)?.data,
+  );
+  const posts: RawContent[] = normalizeSearchHits<RawContent>(
+    (postsData as { data?: unknown } | undefined)?.data,
+  );
 
   const isLoading = creatorsLoading || postsLoading;
   const hasResults = creators.length > 0 || posts.length > 0;

@@ -39,6 +39,43 @@ export const getPlatformFromUAParser = (): string => {
   return parser.getOS().name || "Unknown Platform";
 };
 
+export function formatMoney(
+  amount: number | undefined,
+  currency: string | undefined,
+): string {
+  const value = typeof amount === "number" ? amount : 0;
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: currency || "USD",
+      maximumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    return `${currency ?? ""} ${value.toFixed(2)}`.trim();
+  }
+}
+
+/** Maps a payment/withdrawal status string to the matching chip class
+ *  (chip-mint/chip-coral/chip-blue/chip-coin — see lib/ui/styles.css).
+ *  Substring-matched rather than an exact enum check: the confirmed
+ *  VerifyPaymentRs enum (PENDING/PROCESSING/SUCCESSFUL/FAILED/REVERSED/
+ *  CANCELLED) covers payments, but withdrawal status is untyped `string` in
+ *  the finance-service spec, so this has to tolerate values like
+ *  "COMPLETED" that payments never use. */
+export function statusChipClass(status?: string): string {
+  const s = (status ?? "").toUpperCase();
+  if (s.includes("SUCCESS") || s.includes("COMPLET")) return "chip-mint";
+  if (
+    s.includes("FAIL") ||
+    s.includes("REJECT") ||
+    s.includes("REVERS") ||
+    s.includes("CANCEL")
+  )
+    return "chip-coral";
+  if (s.includes("PEND") || s.includes("PROCESS")) return "chip-blue";
+  return "chip-coin";
+}
+
 export const getBrowserInfo = (): string => {
   const parser = new UAParser();
   const browser = parser.getBrowser();

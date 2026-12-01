@@ -2,6 +2,7 @@ import { useDispatch } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { logout } from "@/services/features/auth/authSlice";
 import api from "@/services/axios";
+import { removeFcmToken } from "@/services/firebase";
 
 export const useLogout = () => {
   const dispatch = useDispatch();
@@ -15,6 +16,11 @@ export const useLogout = () => {
     // way, and a flaky network shouldn't be able to strand someone on
     // the logout screen.
     api.get("auth/logout").catch(() => {});
+    // Backend team: "call it before logout" — invoked here, before
+    // localStorage.clear(), so the outgoing request still carries a valid
+    // auth header. Not awaited, same reasoning as auth/logout above —
+    // already best-effort/non-throwing internally.
+    removeFcmToken();
     localStorage.clear();
     dispatch(logout());
     navigate("/login");

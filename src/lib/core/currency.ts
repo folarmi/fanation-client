@@ -78,10 +78,16 @@ export function detectCurrencyCode(): string {
   }
 }
 
+/** Convert a USD baseline amount into another currency's numeric amount
+ *  (e.g. for sending a real payment payload in that currency). */
+export function toLocalAmount(usd: number, code: string): number {
+  const rate = EXCHANGE_RATES[code] ?? 1;
+  return usd * rate;
+}
+
 /** Format a USD amount into local currency for display. */
 export function formatPrice(usd: number, code: string): string {
-  const rate = EXCHANGE_RATES[code] ?? 1;
-  const local = usd * rate;
+  const local = toLocalAmount(usd, code);
   try {
     return new Intl.NumberFormat(undefined, {
       style: "currency",

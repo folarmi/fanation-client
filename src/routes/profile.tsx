@@ -166,7 +166,7 @@ import { PostCard } from "@/components/post-card";
 import { useFetchProfile } from "@/hooks/apiHooks";
 import { useAppSelector } from "@/services/hook";
 import { RootState } from "@/services/store";
-import { useInfiniteGetData } from "@/hooks/api/use-api";
+import { useGetData, useInfiniteGetData } from "@/hooks/api/use-api";
 import type { RawContent } from "@/lib/adapters/content";
 import { InfiniteLoader } from "@/components/infinite-loader";
 
@@ -182,14 +182,42 @@ export default function ProfilePage() {
   const navigate = useNavigate();
   const { userObject } = useAppSelector((state: RootState) => state.auth);
 
-  // const { name, handle, avatarUrl, coverUrl } = S.profile;
-  const subCount = Object.keys(S.subs).length;
-  const followCount = Object.values(S.follows).filter(Boolean).length;
-
   const myProfileQuery = useFetchProfile(userObject, true);
   const myProfileData = myProfileQuery?.data?.data;
   const isCreator = myProfileQuery?.data?.data?.role === "CREATOR";
   const contentEmail = myProfileQuery?.data?.data?.email;
+  const myUsername = myProfileData?.username;
+
+  // Was Object.keys(S.subs).length / Object.values(S.follows).filter(Boolean)
+  // — the local mock store, seeded with fake demo accounts (sofiaa,
+  // marcusbeats, elenalive) regardless of who's actually signed in. Real
+  // counts now. Subscriptions uses its own query key rather than reusing
+  // collections.tsx's "GetSubscriptionsForViewer" — same key with a
+  // different page size here (size=1, just for the count) would let
+  // whichever request resolves last silently overwrite the other's cached
+  // page for both consumers. Following reuses collections.tsx's exact
+  // query (same url/params), so that one's safe to share.
+  const { data: subsData } = useGetData({
+    url: `subscriptions?page=0&size=1&subscriberEmail=${userObject?.email}`,
+    queryKey: ["MySubscriptionsCount"],
+    enabled: !!userObject?.email,
+  });
+  const subCount =
+    (subsData as { data?: { totalElements?: number; content?: unknown[] } } | undefined)
+      ?.data?.totalElements ??
+    (subsData as { data?: { content?: unknown[] } } | undefined)?.data?.content?.length ??
+    0;
+
+  const { data: followingData } = useGetData({
+    url: `subscriptions/following?username=${encodeURIComponent(myUsername ?? "")}`,
+    queryKey: ["GetFollowing", myUsername],
+    enabled: !!myUsername,
+  });
+  const followCount = Array.isArray(
+    (followingData as { data?: unknown } | undefined)?.data,
+  )
+    ? ((followingData as { data?: unknown[] }).data as unknown[]).length
+    : 0;
 
   const {
     data: creatorContentPages,
@@ -276,21 +304,31 @@ export default function ProfilePage() {
             <div className="t24 b7 uname">{myProfileData?.fullName}</div>
             <div className="muted">@{myProfileData?.username}</div>
 
-            {isCreator && (
-              <div className="row gap16 muted t13" style={{ marginTop: 4 }}>
+            {/* Was creator-gated entirely — a fan has subscriptions/follows
+                too, just no posts, so only that one count stays conditional.
+                Subscriptions/following used to be dead S.subs/S.follows mock
+                counts with nothing to click; now real counts, and clicking
+                either opens the matching tab on /collections instead of
+                being inert text. */}
+            <div className="row gap16 muted t13" style={{ marginTop: 4 }}>
+              {isCreator && (
                 <span>
-                  {/* Was S.myPosts.length (the mock store) — now the real
-                      fetched count, same source as the list below it. */}
                   <b>{contentPages.length}</b> posts
                 </span>
-                <span>
-                  <b>{subCount}</b> subscriptions
-                </span>
-                <span>
-                  <b>{followCount}</b> following
-                </span>
-              </div>
-            )}
+              )}
+              <span
+                onClick={() => navigate("/collections?tab=Subscriptions")}
+                style={{ cursor: "pointer" }}
+              >
+                <b>{subCount}</b> subscriptions
+              </span>
+              <span
+                onClick={() => navigate("/collections?tab=Following")}
+                style={{ cursor: "pointer" }}
+              >
+                <b>{followCount}</b> following
+              </span>
+            </div>
           </div>
 
           <div className="row gap10">

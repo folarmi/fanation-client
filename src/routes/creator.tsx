@@ -1,6 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { byHandle, useAppStore } from "@/lib/core";
+import { useAppSelector } from "@/services/hook";
+import type { RootState } from "@/services/store";
+import api from "@/services/axios";
 import {
   Avatar,
   Icon,
@@ -13,17 +16,30 @@ import { useGetData, useInfiniteGetData } from "@/hooks/api/use-api";
 import { CreatorUser } from "@/utils/types";
 import { InfiniteLoader } from "@/components/infinite-loader";
 import { MediaTab } from "@/components/MediaTab";
+import { useSubscriptionStatus } from "@/hooks/useSubscriptionStatus";
 
 export default function CreatorProfilePage() {
   const { handle = "" } = useParams<{ handle: string }>();
   const S = useAppStore();
   const navigate = useNavigate();
   const [tab, setTab] = useState("Posts");
+  const { userObject } = useAppSelector((s: RootState) => s.auth);
 
   const { data: profileData } = useGetData({
     url: `profile/${handle}`,
     queryKey: ["GetProfileByUserName", handle],
   });
+
+  // POST profile/visits/{username} — new endpoint, confirmed by the backend
+  // team as what triggers the PROFILE_VIEWED notification ("@user viewed
+  // your profile") on the creator's side. Fired once per handle visited,
+  // best-effort (a failed view-ping shouldn't surface to the viewer at
+  // all), and skipped on a self-visit — nobody needs to be told they
+  // viewed their own profile.
+  useEffect(() => {
+    if (!handle || handle === userObject?.username) return;
+    api.post(`profile/visits/${encodeURIComponent(handle)}`).catch(() => {});
+  }, [handle, userObject?.username]);
 
   const creatorProfile = (profileData as { data?: CreatorUser } | undefined)
     ?.data;
@@ -44,7 +60,16 @@ export default function CreatorProfilePage() {
     name: creatorProfile?.fullName ?? (known ? mock.name : handle),
     live: known ? mock.live : false,
   };
-  const isSub = !!S.subs[c.handle];
+  // S.subs was a local-only mock map, never set by a real subscribe — every
+  // real creator read as "not subscribed" even after actually paying.
+  // useSubscriptionStatus is the same real GET subscriptions?... query
+  // subscriptions.tsx itself reads, so the two can't disagree.
+  const { isSubscribed: isSub } = useSubscriptionStatus(
+    creatorProfile?.username ?? handle,
+  );
+  // CreatorProfile.monthlyFee is the one real subscription price confirmed
+  // on the backend (see subscriptions.tsx) — c.price is the mock fallback.
+  const monthlyFee = creatorProfile?.creatorProfile?.monthlyFee;
 
   const {
     data: creatorContentPages,
@@ -119,7 +144,6 @@ export default function CreatorProfilePage() {
             onClick={c.live ? () => navigate(`/live/${c.handle}`) : undefined}
             initialsOnly
           />
-          <p>fdnjfdn</p>
         </div>
 
         <div
@@ -141,15 +165,24 @@ export default function CreatorProfilePage() {
               @{creatorProfile?.username} · {c.tag}
             </div>
             <div className="row gap16 muted t13" style={{ marginTop: 4 }}>
-              <span>
-                <b className="mint">8,412</b> subscribers
-              </span>
-              <span>
-                <b>326</b> posts
-              </span>
-              <span>
-                <b>1.2M</b> likes
-              </span>
+              {/* Was hardcoded "8,412 subscribers · 326 posts · 1.2M likes"
+                  on every single creator regardless of who they actually
+                  are. subscriberCount/mediaCountVisible are now real fields
+                  on GET profile/{username} — both come back absent rather
+                  than 0 when a creator has chosen to hide them, so each is
+                  only shown when actually present. "Likes" is dropped
+                  entirely: no real field for a total-likes count exists
+                  anywhere in this spec, so it stayed a guess otherwise. */}
+              {creatorProfile?.subscriberCount != null && (
+                <span>
+                  <b className="mint">{creatorProfile.subscriberCount.toLocaleString()}</b> subscribers
+                </span>
+              )}
+              {creatorProfile?.mediaCountVisible != null && (
+                <span>
+                  <b>{creatorProfile.mediaCountVisible.toLocaleString()}</b> posts
+                </span>
+              )}
             </div>
           </div>
 
@@ -202,9 +235,16 @@ export default function CreatorProfilePage() {
             ) : (
               <button
                 className="btn btn-blue"
-                onClick={() => S.openModal("subscribe", c)}
+                onClick={() =>
+                  S.openModal("subscribe", {
+                    username: creatorProfile?.username ?? c.handle,
+                    name: creatorProfile?.displayName || creatorProfile?.fullName || c.name,
+                    avatar: creatorProfile?.profileImageUrl,
+                    monthlyFee,
+                  })
+                }
               >
-                Subscribe · ${c.price}/mo
+                {monthlyFee != null ? `Subscribe · $${monthlyFee}/mo` : "Subscribe"}
               </button>
             )}
           </div>
@@ -298,28 +338,29 @@ export default function CreatorProfilePage() {
               <div className="muted t13" style={{ marginBottom: 14 }}>
                 Unlock all posts, live streams, and DMs.
               </div>
-              {(
-                [
-                  ["1 month", `$${c.price}`],
-                  ["3 months", `$${Math.round(c.price * 2.5)} · save 17%`],
-                  ["12 months", `$${Math.round(c.price * 9.2)} · save 24%`],
-                ] as const
-              ).map((b, i) => (
-                <div
-                  key={i}
-                  className="row between hair"
-                  style={{
-                    padding: "12px 14px",
-                    borderRadius: 12,
-                    marginBottom: 8,
-                    cursor: "pointer",
-                  }}
-                  onClick={() => S.openModal("subscribe", c)}
-                >
-                  <span className="b6 t14">{b[0]}</span>
-                  <span className="blue b7">{b[1]}</span>
-                </div>
-              ))}
+              {/* The 1/3/12-month discounted plans here used to be invented
+                  multipliers on a mock price — there's no real multi-month
+                  plan on the backend, only CreatorProfile.monthlyFee, so
+                  this is a single real CTA instead (same choice
+                  subscriptions.tsx's resubscribe button already made). */}
+              <button
+                className="btn btn-blue btn-block"
+                disabled={isSub}
+                onClick={() =>
+                  S.openModal("subscribe", {
+                    username: creatorProfile?.username ?? c.handle,
+                    name: creatorProfile?.displayName || creatorProfile?.fullName || c.name,
+                    avatar: creatorProfile?.profileImageUrl,
+                    monthlyFee,
+                  })
+                }
+              >
+                {isSub
+                  ? "Subscribed"
+                  : monthlyFee != null
+                    ? `Subscribe · $${monthlyFee}/mo`
+                    : "Subscribe"}
+              </button>
             </div>
             <div className="card" style={{ padding: 18 }}>
               <div className="row gap10" style={{ marginBottom: 10 }}>

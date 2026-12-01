@@ -38,6 +38,8 @@ import { useGetData } from "@/hooks/api/use-api";
 import { useWebSocket } from "@/context/WebSocketContext";
 import { useLiveStream } from "@/hooks/useLiveStream";
 import { useNotify } from "@/hooks/useNotify";
+import { useSubscriptionStatus } from "@/hooks/useSubscriptionStatus";
+import { useCoinBalance, useCoinTransfer } from "@/hooks/useFinance";
 import { ReactionCounter } from "@/components/reaction-counter";
 import AgoraRTC, {
   type IAgoraRTCClient,
@@ -77,11 +79,16 @@ export default function LiveStreamPage() {
   const creatorProfile = (profileData as any)?.data;
   const VIEWER_CREATOR_ID: string | undefined = creatorProfile?.email;
 
-  // price/tag have no real equivalent yet (same gap CreatorProfilePage.tsx
-  // already has) — borrowed from the mock directory the same way, purely
-  // so the existing Subscribe/Gift modals get the fields they expect.
+  // tag has no real equivalent yet (same gap CreatorProfilePage.tsx already
+  // has) — borrowed from the mock directory the same way, purely so the
+  // Gift modal gets the fields it expects.
   const mock = byHandle(handle);
-  const isSub = !!S.subs[handle];
+  // S.subs was a local-only mock map (see creator.tsx's identical fix) —
+  // same real query subscriptions.tsx itself reads.
+  const { isSubscribed: isSub } = useSubscriptionStatus(
+    creatorProfile?.username ?? handle,
+  );
+  const monthlyFee = creatorProfile?.creatorProfile?.monthlyFee;
 
   const live = VIEWER_CREATOR_ID ? isCreatorLive(VIEWER_CREATOR_ID) : false;
   const liveSession = VIEWER_CREATOR_ID
@@ -317,24 +324,36 @@ export default function LiveStreamPage() {
     if (ok) setReactionCounts((prev) => ({ ...prev, [type]: prev[type] + 1 }));
   };
 
-  // Gift-to-creator uses the existing real wallet mechanism (S.spend) —
-  // unrelated to the live-chat socket's gift-less reaction set, so this
-  // stays, unlike the fake coins/gifts counter dropped from GoLivePage.
+  // Gift-to-creator is a real POST finances/coins/transfers now (see
+  // useFinance.ts) — unrelated to the live-chat socket's gift-less reaction
+  // set, so this stays a client-side chat line, unlike the fake coins/gifts
+  // counter dropped from GoLivePage.
   const [heart, setHeart] = useState(false);
   const [likes, setLikes] = useState(0);
   const firstName = (creatorProfile?.fullName ?? handle).split(" ")[0];
+  const { data: coinBalanceData } = useCoinBalance();
+  const coinBalance = coinBalanceData?.data?.coinBalance ?? 0;
+  const coinTransfer = useCoinTransfer();
   const sendGift = (emoji: string, cost: number) => {
-    if (!S.spend(cost, `Live gift ${emoji} to ${firstName}`)) {
+    const recipientUsername = creatorProfile?.username ?? handle;
+    if (coinBalance < cost) {
       S.openModal("coins");
       return;
     }
-    setChat((c) =>
-      [
-        ...c,
-        ["@you", `sent ${emoji} · ${cost} coins`, "gift"] as ChatLine,
-      ].slice(-60),
+    coinTransfer.mutate(
+      { recipientUsername, amount: cost },
+      {
+        onSuccess: () => {
+          setChat((c) =>
+            [
+              ...c,
+              ["@you", `sent ${emoji} · ${cost} coins`, "gift"] as ChatLine,
+            ].slice(-60),
+          );
+          S.toast(`Gift ${emoji} sent to ${firstName}`, "ok");
+        },
+      },
     );
-    S.toast(`Gift ${emoji} sent to ${firstName}`, "ok");
   };
 
   const [channelsOpen, setChannelsOpen] = useState(true);
@@ -666,13 +685,14 @@ export default function LiveStreamPage() {
                   className="btn btn-blue btn-sm"
                   onClick={() =>
                     S.openModal("subscribe", {
-                      ...mock,
-                      handle,
-                      price: mock.price,
+                      username: creatorProfile?.username ?? handle,
+                      name: creatorProfile?.displayName || creatorProfile?.fullName || mock.name,
+                      avatar: creatorProfile?.profileImageUrl,
+                      monthlyFee,
                     })
                   }
                 >
-                  Subscribe · ${mock.price}/mo
+                  {monthlyFee != null ? `Subscribe · $${monthlyFee}/mo` : "Subscribe"}
                 </button>
               )}
               <button

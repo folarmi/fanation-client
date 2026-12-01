@@ -1186,8 +1186,13 @@ export default function EditProfilePage() {
               readOnly={usernameReadOnly}
               {...register("username", {
                 required: "Username is required",
+                // Backend team: "no @ allowed in usernames" — stripped the
+                // same way whitespace already was, rather than only
+                // rejecting on submit, since the "@" prefix shown outside
+                // this input could otherwise make typing one inside it look
+                // like it's building "@@username".
                 onChange: (e) =>
-                  setValue("username", e.target.value.replace(/\s/g, "")),
+                  setValue("username", e.target.value.replace(/[\s@]/g, "")),
                 onBlur: handleUsernameBlur,
               })}
             />

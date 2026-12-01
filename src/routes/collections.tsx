@@ -29,7 +29,7 @@
 //     endpoint returning 200, check that assumption first.
 
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Avatar, Icon } from "@/lib/ui";
 import { FollowBtn, PostCard } from "@/components/post-card";
 import { useAppSelector } from "@/services/hook";
@@ -46,9 +46,19 @@ interface SubscriptionRecord {
   endDate: string;
 }
 
+const TABS = ["Bookmarks", "Subscriptions", "Following", "History"] as const;
+
 export default function CollectionsPage() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState("Bookmarks");
+  const [searchParams] = useSearchParams();
+  // Lets profile.tsx's "X subscriptions" / "Y following" counts link
+  // straight to the matching tab (?tab=Following) instead of always opening
+  // on Bookmarks — those counts were previously inert text with nothing to
+  // navigate to.
+  const initialTab = TABS.includes(searchParams.get("tab") as any)
+    ? (searchParams.get("tab") as (typeof TABS)[number])
+    : "Bookmarks";
+  const [tab, setTab] = useState<string>(initialTab);
   const [historyMode, setHistoryMode] = useState<"Watched" | "Liked">(
     "Watched",
   );
@@ -207,7 +217,7 @@ export default function CollectionsPage() {
         className="row gap24"
         style={{ borderBottom: "1px solid var(--line)", marginBottom: 20 }}
       >
-        {["Bookmarks", "Subscriptions", "Following", "History"].map((t) => (
+        {TABS.map((t) => (
           <div
             key={t}
             onClick={() => setTab(t)}

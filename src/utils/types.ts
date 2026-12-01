@@ -116,6 +116,10 @@ export interface CreatorUser {
   displayName: string;
   email: string;
   creatorProfile: CreatorProfile;
+  // Both confirmed real on GET profile/{username} — absent (not 0) when the
+  // creator has chosen to hide the count, or for a non-creator profile.
+  subscriberCount?: number;
+  mediaCountVisible?: number;
 }
 
 export interface ReactionCount {

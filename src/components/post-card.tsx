@@ -747,7 +747,6 @@ export function PostCard({
 }) {
   const navigate = useNavigate();
   const S = useAppStore();
-  const queryClient = useQueryClient();
   const { userObject } = useAppSelector((s: RootState) => s.auth);
   const post = mapContentToFeedPost(raw, userObject?.email);
   const { react, removeReaction, toggleBookmark, addComment, recordView } =
@@ -759,25 +758,18 @@ export function PostCard({
   const { isSubscribed: isSub } = useSubscriptionStatus(post.handle);
   const isBookmarked = isAlreadyBookmarked ?? post.isBookmarked;
   const isUnlocked = !!S.unlocked[post.id];
-  // The locked-post "Subscribe" button used to open the still-mock
-  // SubscribeModal (S.subscribe — local store only, no real request) via
-  // creatorForModal's legacy adapter. Locking content for real off a real
-  // accessType field and then offering a fake way to unlock it would make
-  // the whole feature decorative, so this calls the real paid-subscribe
-  // endpoint directly instead — same one the (dead, commented-out) FollowBtn
-  // subscribe path and subscriptions.tsx's "Resubscribe" already proved
-  // works, just without a plan picker since there's only ever one real
-  // price (creatorProfile.monthlyFee), not the old mock's fabricated
-  // 3/12-month multipliers.
-  const subscribeMutation = useCustomMutation({
-    endpoint: `subscriptions/subscribe/${post.handle}`,
-    successMessage: () => `Subscribed to @${post.handle}`,
-    onSuccessCallback: () =>
-      queryClient.invalidateQueries({
-        queryKey: ["GetSubscriptionsForViewer"],
-        exact: false,
-      }),
-  });
+  // The locked-post "Subscribe" button used to call the real
+  // subscriptions/subscribe/{username} endpoint directly, with no payment
+  // at all — it worked while that endpoint accepted a bare POST, but once
+  // it started requiring a `planPass` query param (proof of a completed
+  // payment), every click here 400'd with "Required request parameter
+  // 'planPass' is missing" (confirmed from a real response). Now opens the
+  // real SubscribeModal instead — same currency/quote/payment flow
+  // creator.tsx and LiveStreamPage.tsx already use, which chains the real
+  // payment through to this same subscribe call with its planPass attached.
+  // SubscribeModal no longer requires monthlyFee up front (it fetches the
+  // real price itself via the payments quote), so this can open it with
+  // just the identity fields this card already has.
   // A creator is live if the backend says so (not sent yet) or the mock
   // directory does. NOT byHandle(): its CREATORS[0] fallback would make every
   // real post look live.
@@ -893,12 +885,18 @@ export function PostCard({
             src={post.avatar}
             size={44}
             ring={isLive ? "var(--coral)" : undefined}
-            onClick={
-              isLive ? () => navigate(`/live/${post.handle}`) : undefined
+            onClick={() =>
+              isLive
+                ? navigate(`/live/${post.handle}`)
+                : navigate(`/creator/${post.handle}`)
             }
             initialsOnly
           />
-          <div className="col">
+          <div
+            className="col"
+            onClick={() => navigate(`/creator/${post.handle}`)}
+            style={{ cursor: "pointer" }}
+          >
             <div className="row gap6">
               <span className="b7 t14 uname">{post.who}</span>
               {post.verified && <Verified />}
@@ -939,12 +937,15 @@ export function PostCard({
 
       <div onClick={(e) => e.stopPropagation()}>
         {/* Locked = subscribers-only, per the feed doc — a subscribed viewer
-         *  (isSub) sees it unlocked with no further action needed. The PPV
+         *  (isSub) sees it unlocked with no further action needed, and so
+         *  does the post's own author (mine) — a creator was otherwise shown
+         *  the "Exclusive locked content / Subscribe" paywall on their own
+         *  post, since mine was never part of this gate before. The PPV
          *  "Unlock · N coins" path is a separate, still-local-only purchase
          *  flow this card already had — kept for whenever the backend
          *  actually sends a per-post price, but only shown when it does,
          *  since post.price is never fabricated when it's genuinely absent. */}
-        {post.locked && !isSub && !isUnlocked ? (
+        {post.locked && !mine && !isSub && !isUnlocked ? (
           <div className="locked" style={{ height: LOCKED_H }}>
             <Photo
               sizes={SIZES.feedCard}
@@ -965,10 +966,15 @@ export function PostCard({
               <div className="row gap8">
                 <button
                   className="btn btn-ghost btn-sm"
-                  disabled={subscribeMutation.isPending}
-                  onClick={() => subscribeMutation.mutate({})}
+                  onClick={() =>
+                    S.openModal("subscribe", {
+                      username: post.handle,
+                      name: post.who,
+                      avatar: post.avatar,
+                    })
+                  }
                 >
-                  {subscribeMutation.isPending ? "Subscribing…" : "Subscribe"}
+                  Subscribe
                 </button>
                 {post.price != null && (
                   <button

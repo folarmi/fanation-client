@@ -12,13 +12,16 @@ interface UseSignInProps {
   setNotVerifiedError: (value: boolean) => void;
   setErrorMessage?: (value: string | null) => void;
   endpoint: string;
-  /** Opt-in: called instead of erroring out when the login response says
-   *  `mfaEnabled: true` with no access token yet — this account needs a
-   *  second step (a TOTP code) before login actually completes. Only
-   *  login.tsx wires this; other callers of this hook (verify-email,
-   *  signup) keep their old behavior untouched since a brand-new account
-   *  can't already have MFA turned on. */
-  onMfaRequired?: (info: { email?: string }) => void;
+  /** Opt-in: called instead of erroring out when the login response carries
+   *  an `mfaToken` with no access token yet — this account needs a second
+   *  step (a code, authenticator or email depending on `mfaMethod`) before
+   *  login actually completes. Only login.tsx wires this; other callers of
+   *  this hook (verify-email, signup) keep their old behavior untouched
+   *  since a brand-new account can't already have MFA turned on. */
+  onMfaRequired?: (info: {
+    mfaToken: string;
+    mfaMethod: "AUTHENTICATOR" | "EMAIL";
+  }) => void;
 }
 
 interface AuthUserObject {
@@ -118,7 +121,7 @@ export const useSignIn = ({
       // completed login — "Login successful" would be misleading right
       // before the code prompt shows up.
       const responseData = data?.data?.data ?? data?.data ?? data;
-      if (responseData?.mfaEnabled && onMfaRequired) return null;
+      if (responseData?.mfaToken && onMfaRequired) return null;
       return data?.message || data?.data?.message || "Login successful";
     },
 
@@ -137,11 +140,16 @@ export const useSignIn = ({
        */
       const responseData = data?.data?.data ?? data?.data ?? data;
 
-      // mfaEnabled accounts don't get a usable session from /login alone —
-      // checked before the accessToken check (not after) so a backend quirk
-      // that happens to also return a token can't skip the code prompt.
-      if (responseData?.mfaEnabled && onMfaRequired) {
-        onMfaRequired({ email: responseData?.email });
+      // An mfaToken means this account doesn't get a usable session from
+      // /login alone — checked before the accessToken check (not after) so
+      // a backend quirk that happens to also return a token can't skip the
+      // code prompt. mfaMethod decides which code prompt (authenticator vs
+      // email) login.tsx shows.
+      if (responseData?.mfaToken && onMfaRequired) {
+        onMfaRequired({
+          mfaToken: responseData.mfaToken,
+          mfaMethod: responseData?.mfaMethod === "EMAIL" ? "EMAIL" : "AUTHENTICATOR",
+        });
         return;
       }
 

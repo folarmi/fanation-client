@@ -48,7 +48,9 @@ import {
   Verified,
 } from "@/lib/ui";
 import { FollowBtn, PostCard } from "@/components/post-card";
-import { useGetData, useInfiniteGetData } from "@/hooks/api/use-api"; // confirm useInfiniteGetData exists here — it's the paginated counterpart to useGetData
+import { useGetData, useInfiniteGetData } from "@/hooks/api/use-api";
+import { useWallet } from "@/hooks/useFinance";
+import { formatMoney } from "@/utils/helper"; // confirm useInfiniteGetData exists here — it's the paginated counterpart to useGetData
 import { useAppSelector } from "@/services/hook";
 import { RootState } from "@/services/store";
 import { useWebSocket } from "@/context/WebSocketContext";
@@ -351,6 +353,8 @@ function StoryViewer({
 export default function FeedPage() {
   const S = useAppStore();
   const navigate = useNavigate();
+  const { data: walletData } = useWallet();
+  const wallet = walletData?.data;
   const { userObject } = useAppSelector((state: RootState) => state.auth);
   // Only creators can post — the same check your old Home used. Everyone else
   // sees the feed without the composer.
@@ -415,6 +419,29 @@ export default function FeedPage() {
       ),
     [rawFeed, S.blocked, S.muted, S.hidden],
   );
+
+  // Navigating away and back used to always land back at the top of the
+  // feed, reading as "my posts disappeared" — the react-query cache for
+  // ["GetContents"] was never actually cleared (2-minute staleTime, same
+  // posts render instantly from cache on remount), the page itself just
+  // fully unmounts on route change (no keep-alive wrapper), so scroll
+  // position was lost along with it. Window scroll (not a scoped
+  // container — .main has no overflow-y of its own) is saved per-pathname
+  // in sessionStorage and restored once the cached posts have rendered.
+  const restoredScrollRef = useRef(false);
+  useEffect(() => {
+    const saved = sessionStorage.getItem("feed-scroll-y");
+    if (!saved || restoredScrollRef.current || feed.length === 0) return;
+    restoredScrollRef.current = true;
+    requestAnimationFrame(() => window.scrollTo(0, Number(saved) || 0));
+  }, [feed.length]);
+  useEffect(() => {
+    const onScroll = () => {
+      sessionStorage.setItem("feed-scroll-y", String(window.scrollY));
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const {
     data: getAllCreators,
@@ -904,10 +931,10 @@ export default function FeedPage() {
           <div className="card" style={{ padding: 16 }}>
             <div className="row between" style={{ marginBottom: 12 }}>
               <span className="up muted">Your wallet</span>
-              <CoinBadge v={S.coins.toLocaleString()} />
+              <CoinBadge v={(wallet?.coinBalance ?? 0).toLocaleString()} />
             </div>
             <div className="statnum mint" style={{ fontSize: 30 }}>
-              $4,280.00
+              {formatMoney(wallet?.availableBalance, wallet?.currency)}
             </div>
             <div className="muted t13" style={{ margin: "4px 0 12px" }}>
               Balance this month

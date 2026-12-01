@@ -12,6 +12,7 @@ import { SearchResults } from "@/components/search-results";
 import { useFetchProfile } from "@/hooks/apiHooks";
 import { useAppSelector } from "@/services/hook";
 import { RootState } from "@/services/store";
+import { getFCMToken, syncFcmToken } from "@/services/firebase";
 
 /**
  * One account, two modes: Browse (fan) ⇄ Studio (creator). Route prefix decides
@@ -100,6 +101,24 @@ export default function AppLayout() {
       document.body.style.overflow = "";
     };
   }, [menu]);
+
+  // FCM tokens rotate; login only ever sends the token once, at sign-in.
+  // Re-syncing once per authenticated app session (not on every render —
+  // only when the signed-in account changes) means a token that rotated
+  // mid-session still reaches the backend without forcing a fresh login.
+  // getFCMToken() itself no-ops if notification permission was never
+  // granted, so this is silent for anyone who hasn't opted in.
+  useEffect(() => {
+    if (!userObject?.email) return;
+    let cancelled = false;
+    getFCMToken().then((token) => {
+      if (!cancelled && token) syncFcmToken(token);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userObject?.email]);
 
   // if (!authed) return null;
 

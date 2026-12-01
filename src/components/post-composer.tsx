@@ -710,25 +710,34 @@ export function PostComposer({
         </div>
       )}
 
-      <div
-        className="row gap8"
-        style={{ paddingLeft: 52, marginBottom: 2 }}
-        role="radiogroup"
-        aria-label="Who can see this post"
-      >
-        {(["FREE", "PAID"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            className={"tag" + (accessType === t ? " on" : "")}
-            style={{ cursor: "pointer" }}
-            role="radio"
-            aria-checked={accessType === t}
-            onClick={() => setAccessType(t)}
-          >
-            {t === "FREE" ? "Free" : "Subscribers only"}
-          </button>
-        ))}
+      {/* Was aria-label only — invisible to a sighted user, so this whole
+          control (the one place to actually set a post as subscribers-only)
+          read as two unlabeled chips with no context, easy to miss
+          entirely. Visible label added, matching the "Schedule for later"
+          section's own up/muted caption style above. */}
+      <div style={{ paddingLeft: 52, marginBottom: 6 }}>
+        <span className="up muted" style={{ display: "block", marginBottom: 6 }}>
+          Who can see this post
+        </span>
+        <div
+          className="row gap8"
+          role="radiogroup"
+          aria-label="Who can see this post"
+        >
+          {(["FREE", "PAID"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              className={"tag" + (accessType === t ? " on" : "")}
+              style={{ cursor: "pointer" }}
+              role="radio"
+              aria-checked={accessType === t}
+              onClick={() => setAccessType(t)}
+            >
+              {t === "FREE" ? "Free" : "Subscribers only"}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* The toolbar's 4 icons plus up to 3 text buttons (allowDraft adds a

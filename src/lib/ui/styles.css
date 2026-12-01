@@ -391,6 +391,36 @@ button:disabled {
   font-weight: 700;
   font-size: 12px;
 }
+/* Same rgba-tint-plus-ink-text shape as .chip-coin/.chip-mint above, for
+   status badges whose meaning is negative (failed/cancelled/reversed) or
+   neutral-informational (pending/processing) — see statusChip() in
+   utils/helper.ts, the one place these two get picked. */
+.chip-coral {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(243, 106, 70, 0.14);
+  color: var(--coral-ink);
+  border: 1px solid rgba(243, 106, 70, 0.3);
+  padding: 5px 10px;
+  border-radius: var(--rp);
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 12px;
+}
+.chip-blue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(0, 144, 255, 0.14);
+  color: var(--blue-ink);
+  border: 1px solid rgba(0, 144, 255, 0.3);
+  padding: 5px 10px;
+  border-radius: var(--rp);
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 12px;
+}
 /* A broadcast-kind chat message (messages.tsx, chat-popups.tsx) — the real
    MessageDto.kind field distinguishing a mass-messaging fan-out row from
    an ordinary DIRECT one. No purple/violet token exists anywhere else in

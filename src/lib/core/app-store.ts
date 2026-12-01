@@ -1,16 +1,14 @@
 import { create } from "zustand";
 import api from "@/services/axios";
-import { SEED_FEED, TX_SEED } from "./data";
+import { SEED_FEED } from "./data";
 import { readStoredTheme, writeStoredTheme } from "./theme-storage";
 import { readStoredLanguage, writeStoredLanguage } from "./language-storage";
 import { detectCurrencyCode } from "./currency";
 import type {
   ModalState,
-  PayoutReq,
   PollOpt,
   Post,
   ToastMsg,
-  TxItem,
 } from "./types";
 
 /**
@@ -42,10 +40,10 @@ export interface AppState {
     avatarUrl?: string;
     coverUrl?: string;
   };
-  // wallet
+  // wallet — coins is only the last leg of PpvModal's still-mocked per-post
+  // unlock now (see spend()'s comment); every other wallet number in the
+  // app reads the real finances/wallet + finances/coins/balance instead.
   coins: number;
-  walletTx: TxItem[];
-  payoutReqs: PayoutReq[];
   // engagement
   liked: Record<string, boolean>;
   saved: Record<string, boolean>;
@@ -90,11 +88,7 @@ export interface AppState {
   ): void;
   openModal(t: ModalState["t"], d?: unknown): void;
   closeModal(): void;
-  spend(amt: number, label: string): boolean;
-  buyCoins(amt: number, usd: string): void;
-  tipUsd(v: number, handle: string): void;
-  payoutError(amt: number): string | null;
-  requestPayout(amt: number): void;
+  spend(amt: number): boolean;
   toggleLike(id: string): void;
   toggleSave(id: string): void;
   vote(id: string, ix: number): void;
@@ -157,8 +151,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
     bio: "",
   },
   coins: 12400,
-  walletTx: [],
-  payoutReqs: [],
   liked: {},
   /* An account that has been used has history. Collections opening on its own
      empty state is technically correct and reads as a broken page, so the demo
@@ -236,83 +228,19 @@ export const useAppStore = create<AppState>()((set, get) => ({
   openModal: (t, d) => set({ modal: { t, d } }),
   closeModal: () => set({ modal: null }),
 
-  // POST /wallet/spend
-  spend: (amt, label) => {
+  // POST /wallet/spend — only PpvModal's per-post unlock still calls this
+  // (no real content-linked spend endpoint exists; see useFinance.ts's file
+  // header). Everything else that used to spend local mock coins (gifts,
+  // tips, coin purchases, live-stream gifting) now moves real coins via
+  // finances/coins/transfers or finances/payments instead.
+  spend: (amt) => {
     const { coins, toast } = get();
     if (coins < amt) {
       toast("Not enough coins — top up your wallet to continue", "err");
       return false;
     }
-    set((s) => ({
-      coins: s.coins - amt,
-      walletTx: [
-        {
-          t: label,
-          s: "Coins",
-          a: "",
-          d: "Just now",
-          coin: `-${amt.toLocaleString()}`,
-        },
-        ...s.walletTx,
-      ],
-    }));
+    set((s) => ({ coins: s.coins - amt }));
     return true;
-  },
-
-  // POST /wallet/purchase
-  buyCoins: (amt, usd) => {
-    set((s) => ({
-      coins: s.coins + amt,
-      walletTx: [
-        {
-          t: `Coin pack — ${amt.toLocaleString()} coins`,
-          s: "Card · Paystack",
-          a: `-${usd}.00`,
-          d: "Just now",
-          coin: `+${amt.toLocaleString()}`,
-        },
-        ...s.walletTx,
-      ],
-    }));
-    get().toast(`${amt.toLocaleString()} coins added to your wallet`, "ok");
-  },
-
-  // POST /tips
-  tipUsd: (v, handle) => {
-    set((s) => ({
-      walletTx: [
-        {
-          t: `Tip to @${handle}`,
-          s: "Card · Paystack",
-          a: `-$${v}.00`,
-          d: "Just now",
-          coin: "",
-        },
-        ...s.walletTx,
-      ],
-    }));
-    get().toast(`$${v} tip sent to @${handle} 💛`, "ok");
-  },
-
-  payoutError: (amt) =>
-    amt < 50
-      ? "Minimum payout is $50"
-      : amt > 4280
-        ? "Exceeds your available balance ($4,280)"
-        : null,
-
-  // POST /payouts
-  requestPayout: (amt) => {
-    set((s) => ({
-      payoutReqs: [
-        { amt, st: "Pending review", d: "Just now" },
-        ...s.payoutReqs,
-      ],
-    }));
-    get().toast(
-      `Payout of $${amt.toLocaleString()} requested — arrives in 1–3 business days`,
-      "ok",
-    );
   },
 
   // POST /posts/:id/like
@@ -338,7 +266,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   // POST /purchases (PPV)
   unlockPost: (p) => {
-    if (!get().spend(p.price ?? 150, "PPV unlock")) return false;
+    if (!get().spend(p.price ?? 150)) return false;
     set((s) => ({ unlocked: { ...s.unlocked, [p.id]: true } }));
     get().toast("Content unlocked 🔓", "ok");
     return true;
@@ -504,8 +432,3 @@ export const useAppStore = create<AppState>()((set, get) => ({
     );
   },
 }));
-
-export const walletHistory = (state: Pick<AppState, "walletTx">): TxItem[] => [
-  ...state.walletTx,
-  ...TX_SEED,
-];

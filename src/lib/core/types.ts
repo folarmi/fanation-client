@@ -47,14 +47,6 @@ export interface NotifItem {
   time: string;
 }
 
-export interface TxItem {
-  t: string;
-  s: string;
-  a: string;
-  d: string;
-  coin: string;
-}
-
 export interface ToastMsg {
   id: number;
   msg: string;
@@ -63,16 +55,10 @@ export interface ToastMsg {
   action?: () => void;
 }
 
-export interface PayoutReq {
-  amt: number;
-  st: string;
-  d: string;
-}
-
 export type ModalKind =
   | "subscribe" | "coins" | "gift" | "ppv" | "tip" | "report"
   | "compose" | "storyCompose" | "payout" | "paidmsg" | "menu" | "react" | "logout" | "chatinfo"
-  | "preferences";
+  | "preferences" | "walletCurrencyChange";
 
 export interface ModalState {
   t: ModalKind;

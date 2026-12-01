@@ -372,8 +372,20 @@ export function useContentInteractions(
       kind === "comment"
         ? "Reply added successfully"
         : "Comment added successfully",
-    onError: (err: any) =>
-      notify.error(err?.response?.data?.message || "An error occurred"),
+    // Confirmed by the backend team: a creator can restrict commenting to
+    // paying subscribers only, and a non-subscriber trying anyway gets a
+    // 403 — called out explicitly as needing its own message rather than
+    // whatever generic text a 403 might otherwise carry (or none at all).
+    onError: (err: any) => {
+      if (err?.response?.status === 403) {
+        notify.error(
+          err?.response?.data?.message ||
+            "Only paying subscribers can comment on this post",
+        );
+        return;
+      }
+      notify.error(err?.response?.data?.message || "An error occurred");
+    },
   });
   const viewMutation = useCustomMutation({
     endpoint: `contents/${publicId}/view`,

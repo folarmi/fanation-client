@@ -5,6 +5,10 @@ import { showToast } from "@/utils/toastUtils";
 
 interface SocialAuthButtonsProps extends DeviceMetadata {
   endpoint?: string;
+  onMfaRequired?: (info: {
+    mfaToken: string;
+    mfaMethod: "AUTHENTICATOR" | "EMAIL";
+  }) => void;
 }
 
 export function SocialAuthButtons({
@@ -13,6 +17,7 @@ export function SocialAuthButtons({
   platform,
   browser,
   endpoint = "auth/login/oauth2",
+  onMfaRequired,
 }: SocialAuthButtonsProps) {
   const { signInWithGoogle, isGoogleSigningIn } = useGoogleSignIn({
     ip,
@@ -20,6 +25,7 @@ export function SocialAuthButtons({
     platform,
     browser,
     endpoint,
+    onMfaRequired,
   });
 
   return (
