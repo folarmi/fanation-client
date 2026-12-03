@@ -57,7 +57,7 @@ export interface ToastMsg {
 
 export type ModalKind =
   | "subscribe" | "coins" | "gift" | "ppv" | "tip" | "report"
-  | "compose" | "storyCompose" | "payout" | "paidmsg" | "menu" | "react" | "logout" | "chatinfo"
+  | "compose" | "storyCompose" | "payout" | "deposit" | "paidmsg" | "menu" | "react" | "logout" | "chatinfo"
   | "preferences" | "walletCurrencyChange";
 
 export interface ModalState {

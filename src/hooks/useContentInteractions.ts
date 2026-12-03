@@ -598,6 +598,38 @@ export function useDeletePost(publicId: string, onDeleted?: () => void) {
 }
 
 /**
+ * Pay-per-view unlock — POST contents/{publicId}/unlock, confirmed from
+ * content-mgt's swagger (no request body; the backend charges the post's
+ * own coinPrice server-side and returns success/failure in the envelope).
+ * Backend-reported failures (e.g. insufficient balance) come back as a
+ * normal thrown error via useCustomMutation's statusCode<0 handling, so
+ * onError here just surfaces whatever message it carried.
+ */
+export function useUnlockContent(publicId: string) {
+  const invalidate = useInvalidateContent();
+
+  const unlockMutation = useCustomMutation({
+    endpoint: `contents/${publicId}/unlock`,
+    onSuccessCallback: invalidate,
+  });
+
+  return {
+    unlock: (opts?: { onSuccess?: () => void; onError?: (message: string) => void }) =>
+      unlockMutation.mutate(
+        {},
+        {
+          onSuccess: () => opts?.onSuccess?.(),
+          onError: (err: any) =>
+            opts?.onError?.(
+              err?.response?.data?.message || "Couldn't unlock this post",
+            ),
+        },
+      ),
+    isUnlocking: unlockMutation.isPending,
+  };
+}
+
+/**
  * Saving an edited post — ported from the old EditPost.
  *   PUT contents/{postId}   body: { message, mentions, mediaFiles }
  * `mediaFiles` is the FULL list the post should end up with (the media being

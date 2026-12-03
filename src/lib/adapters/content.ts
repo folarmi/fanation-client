@@ -247,7 +247,18 @@ export function mapContentToFeedPost(
   // ("trending" confirmed; "subscription"/"recommendation" per the feed doc
   // but not yet seen on a real payload), carried through since the raw post
   // itself never had it.
-  const feedMeta = raw as unknown as { accessType?: string; __feedSource?: string };
+  //
+  // `coinPrice` — confirmed from content-mgt's swagger (CreateContent has a
+  // `coinPrice: number` field alongside `accessType`, for PPV unlock
+  // pricing — same create-post endpoint, just accessType: "PAID" + a
+  // coinPrice) and the backend team confirmed the read side uses the same
+  // field name. Still read defensively (typeof-checked below) since the
+  // field is only present on a paid post, not every one.
+  const feedMeta = raw as unknown as {
+    accessType?: string;
+    __feedSource?: string;
+    coinPrice?: number;
+  };
   const locked = !!feedMeta.accessType && feedMeta.accessType !== "FREE";
   const source = feedMeta.__feedSource;
 
@@ -282,10 +293,7 @@ export function mapContentToFeedPost(
     pollDuration: raw?.pollDuration,
 
     locked,
-    // No per-post price in the feed doc — locked means "subscribers only",
-    // not a separate pay-per-view amount. Stays undefined until/unless the
-    // backend actually sends one.
-    price: undefined,
+    price: typeof feedMeta.coinPrice === "number" ? feedMeta.coinPrice : undefined,
     source,
 
     counts: {

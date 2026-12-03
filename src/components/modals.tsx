@@ -868,6 +868,7 @@ import {
 } from "@/hooks/useFinance";
 import api from "@/services/axios";
 import { formatMoney } from "@/utils/helper";
+import { useUnlockContent } from "@/hooks/useContentInteractions";
 
 const MODAL_LABELS: Record<string, string> = {
   subscribe: "Subscribe",
@@ -879,6 +880,7 @@ const MODAL_LABELS: Record<string, string> = {
   compose: "Create post",
   storyCompose: "Add to your story",
   payout: "Withdraw earnings",
+  deposit: "Fund wallet",
   walletCurrencyChange: "Wallet currency",
   paidmsg: "Unlock message",
   logout: "Log out",
@@ -949,6 +951,7 @@ export function ModalHost() {
     compose: <ComposeModal />,
     storyCompose: <StoryComposeModal />,
     payout: <PayoutModal />,
+    deposit: <DepositModal />,
     walletCurrencyChange: <WalletCurrencyChangeModal />,
     paidmsg: <PaidMsgModal />,
     logout: <LogoutModal />,
@@ -1042,11 +1045,22 @@ function SubscribeModal({ target }: { target?: SubscribeTarget }) {
   // the same static candidate list used for display elsewhere and lets a
   // real quote failure (currency not configured) surface its own error.
   const [currency, setCurrency] = useState(PAYMENT_CURRENCY);
+  // CreatorProfile.monthlyFee is a non-optional `number` on the wire (see
+  // utils/types.ts) — a creator who hasn't set a price yet sends 0, not a
+  // missing field. Treating 0 as "has a real fee" (fee != null alone) let a
+  // $0/mo creator slip past the "no price set" branch into the full
+  // currency/quote/payment UI below, where GET payments/quote then has
+  // nothing to quote and errors out — leaving the modal stuck forever on
+  // "Fetching price…" instead of the honest "hasn't set a price yet" message.
+  // Disabling the quote call outright for this known case (rather than
+  // letting it fire and fail) is what actually prevents that stuck state.
+  const fee = target?.monthlyFee;
+  const knownNoPrice = fee === 0;
   const {
     data: quoteData,
     isLoading: quoteLoading,
     isError: quoteFailed,
-  } = usePaymentQuote(target?.username, currency);
+  } = usePaymentQuote(target?.username, currency, undefined, !knownNoPrice);
   const quote = quoteData?.data;
 
   const { phase, error, pay, reset } = useCheckoutPayment(async (result) => {
@@ -1112,10 +1126,12 @@ function SubscribeModal({ target }: { target?: SubscribeTarget }) {
   // fetches unconditionally off just target.username), so `fee` never gates
   // anything; it only fills the "Monthly subscription" row while the quote
   // is still loading, for the callers that have it to show.
-  const fee = target.monthlyFee;
   const busy = phase === "initiating";
-  const quoteResolved = !quoteLoading && !quoteFailed;
-  const noPriceSet = quoteResolved && quote?.planAmount == null && fee == null;
+  const hasFee = fee != null && fee > 0;
+  const quoteResolved = knownNoPrice || (!quoteLoading && !quoteFailed);
+  const noPriceSet =
+    knownNoPrice ||
+    (quoteResolved && !hasFee && (quote?.planAmount ?? 0) <= 0);
   const canPay = !!quote?.payAmount && !!quote?.payCurrency;
 
   // Codam (backend): webhook settlement lands ~2-10s after checkout,
@@ -1170,8 +1186,8 @@ function SubscribeModal({ target }: { target?: SubscribeTarget }) {
             <span className="blue b7">
               {quote?.planAmount != null
                 ? formatMoney(quote.planAmount, quote.planCurrency)
-                : fee != null
-                  ? `${formatPrice(fee, PAYMENT_CURRENCY)}/mo`
+                : hasFee
+                  ? `${formatPrice(fee as number, PAYMENT_CURRENCY)}/mo`
                   : "…"}
             </span>
           </div>
@@ -1593,11 +1609,29 @@ function GiftModal({ c = CREATORS[0] }: { c?: Creator }) {
   const { data: coinBalanceData } = useCoinBalance();
   const coinBalance = coinBalanceData?.data?.coinBalance ?? 0;
   const transfer = useCoinTransfer();
-  const [sel, setSel] = useState(1);
-  const amount = GIFTS[sel][1];
-  const short = coinBalance < amount;
+  const [sel, setSel] = useState<number | null>(1);
+  // Custom amount is raw coins — coins/transfers takes a plain `amount`, no
+  // currency involved (same reasoning as GIFTS' presets), so there's no
+  // conversion to do here, unlike CoinsModal/TipModal's local-currency inputs.
+  const [customCoins, setCustomCoins] = useState("");
+  const customVal = parseInt(customCoins || "0", 10);
+  const customValid = customVal > 0;
+  const amount = sel !== null ? GIFTS[sel][1] : customVal;
+  const canSend = sel !== null || customValid;
+  const short = canSend && coinBalance < amount;
+
+  const handleCustomChange = (v: string) => {
+    setCustomCoins(v.replace(/\D/g, ""));
+    setSel(null);
+  };
+
+  const handlePresetSelect = (i: number) => {
+    setSel(i);
+    setCustomCoins("");
+  };
 
   const send = () => {
+    if (!canSend) return;
     if (short) {
       closeModal();
       openModal("coins");
@@ -1608,7 +1642,10 @@ function GiftModal({ c = CREATORS[0] }: { c?: Creator }) {
       {
         onSuccess: () => {
           closeModal();
-          toast(`Gift ${GIFTS[sel][0]} sent to @${c.handle}`, "ok");
+          toast(
+            `Gift ${sel !== null ? GIFTS[sel][0] : "🎁"} sent to @${c.handle}`,
+            "ok",
+          );
         },
       },
     );
@@ -1626,7 +1663,7 @@ function GiftModal({ c = CREATORS[0] }: { c?: Creator }) {
         {GIFTS.map((g, i) => (
           <button
             key={i}
-            onClick={() => setSel(i)}
+            onClick={() => handlePresetSelect(i)}
             aria-pressed={sel === i}
             className="card col center gap4"
             style={{
@@ -1643,29 +1680,66 @@ function GiftModal({ c = CREATORS[0] }: { c?: Creator }) {
           </button>
         ))}
       </div>
+      <div
+        className="card"
+        style={{
+          padding: "12px 14px",
+          marginBottom: 14,
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+        }}
+      >
+        <span className="muted t13" style={{ flex: "none" }}>
+          Custom amount
+        </span>
+        <input
+          className="input"
+          style={{ flex: 1 }}
+          placeholder="Coins"
+          inputMode="numeric"
+          aria-label="Custom gift amount in coins"
+          value={customCoins}
+          onChange={(e) => handleCustomChange(e.target.value)}
+        />
+        {customValid && (
+          <span className="chip-coin" style={{ flex: "none" }}>
+            <Icon n="coin" s={13} />
+            {customVal.toLocaleString()}
+          </span>
+        )}
+      </div>
       <div className="row between muted t13" style={{ marginBottom: 12 }}>
         <span>Your balance</span>
         <span className="amber b7">{coinBalance.toLocaleString()} coins</span>
       </div>
       <button
         className="btn btn-grad btn-block"
-        disabled={transfer.isPending}
+        disabled={transfer.isPending || !canSend}
         onClick={send}
       >
         {transfer.isPending
           ? "Sending…"
           : short
             ? "Top up & send"
-            : `Send gift · ${amount} coins`}
+            : canSend
+              ? `Send gift · ${amount.toLocaleString()} coins`
+              : "Send gift"}
       </button>
     </>
   );
 }
 
 function PpvModal({ p }: { p: Post }) {
-  const { coins, unlockPost, closeModal, openModal } = useAppStore();
-  const price = p?.price ?? 150;
-  const short = coins < price;
+  const { closeModal, openModal, toast } = useAppStore();
+  const setUnlocked = useAppStore((s) => s.unlockPost);
+  const { data: coinBalanceData } = useCoinBalance();
+  const coinBalance = coinBalanceData?.data?.coinBalance ?? 0;
+  const { unlock, isUnlocking } = useUnlockContent(p.id);
+
+  const price = p?.price ?? 0;
+  const short = coinBalance < price;
+
   return (
     <div className="col center" style={{ gap: 12, textAlign: "center" }}>
       <div
@@ -1685,27 +1759,43 @@ function PpvModal({ p }: { p: Post }) {
       >
         <span className="muted t13">Your balance</span>
         <span className={"b7 " + (short ? "coral" : "amber")}>
-          {coins.toLocaleString()} coins
+          {coinBalance.toLocaleString()} coins
         </span>
       </div>
       {short && (
         <div className="t13 coral">
-          You need {(price - coins).toLocaleString()} more coins.
+          You need {(price - coinBalance).toLocaleString()} more coins.
         </div>
       )}
       <button
         className="btn btn-blue btn-block"
+        disabled={isUnlocking}
         onClick={() => {
           if (short) {
             closeModal();
             openModal("coins");
-          } else {
-            unlockPost(p);
-            closeModal();
+            return;
           }
+          // POST contents/{id}/unlock — confirmed from content-mgt's
+          // swagger. Deducts coinPrice server-side; `unlockPost` here is
+          // just the local store's own setter (reused to flip `unlocked`
+          // for the UI without also re-spending coins client-side, since
+          // the real spend already happened on the server).
+          unlock({
+            onSuccess: () => {
+              setUnlocked(p);
+              toast("Content unlocked 🔓", "ok");
+              closeModal();
+            },
+            onError: (message) => toast(message, "err"),
+          });
         }}
       >
-        {short ? "Top up & unlock" : `Unlock for ${price} coins`}
+        {isUnlocking
+          ? "Unlocking…"
+          : short
+            ? "Top up & unlock"
+            : `Unlock for ${price} coins`}
       </button>
     </div>
   );
@@ -1727,16 +1817,32 @@ function TipModal({ c = CREATORS[0] }: { c?: Creator }) {
   const { data: ratesData } = useCoinRates(PAYMENT_CURRENCY);
   const ratePerCoin = ratesData?.data?.current?.ratePerCoin;
   const transfer = useCoinTransfer();
-  const [sel, setSel] = useState(1);
+  const [sel, setSel] = useState<number | null>(1);
+  const [customLocal, setCustomLocal] = useState("");
   const TIPS = [5, 10, 25, 50, 100, 200];
-  const usd = TIPS[sel];
+  const customVal = parseFloat(customLocal);
+  const customValid = !isNaN(customVal) && customVal >= 1;
+  const usd = sel !== null ? TIPS[sel] : customVal;
+  const canSend = sel !== null || customValid;
   // Falls back to the old 100-coins-per-$1 (now NGN-scaled) assumption only
   // while the real rate hasn't loaded yet — never used for what's actually
   // sent, just the button label before ratesData resolves.
   const coinAmount = Math.round(toLocalAmount(usd, PAYMENT_CURRENCY) / (ratePerCoin || FALLBACK_RATE_PER_COIN));
-  const short = coinBalance < coinAmount;
+  const short = canSend && coinBalance < coinAmount;
+
+  const handleCustomChange = (v: string) => {
+    const clean = v.replace(/[^0-9.]/g, "").replace(/^(\d*\.?\d*).*$/, "$1");
+    setCustomLocal(clean);
+    setSel(null);
+  };
+
+  const handlePresetSelect = (i: number) => {
+    setSel(i);
+    setCustomLocal("");
+  };
 
   const send = () => {
+    if (!canSend) return;
     if (short) {
       closeModal();
       openModal("coins");
@@ -1765,7 +1871,7 @@ function TipModal({ c = CREATORS[0] }: { c?: Creator }) {
         {TIPS.map((v, i) => (
           <button
             key={i}
-            onClick={() => setSel(i)}
+            onClick={() => handlePresetSelect(i)}
             aria-pressed={sel === i}
             className="card row center"
             style={{
@@ -1777,20 +1883,53 @@ function TipModal({ c = CREATORS[0] }: { c?: Creator }) {
           </button>
         ))}
       </div>
+      <div
+        className="card"
+        style={{
+          padding: "12px 14px",
+          marginBottom: 14,
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+        }}
+      >
+        <span className="muted t13" style={{ flex: "none" }}>
+          Custom amount
+        </span>
+        <input
+          className="input"
+          style={{ flex: 1 }}
+          placeholder={`0.00 ${PAYMENT_CURRENCY}`}
+          inputMode="decimal"
+          aria-label={`Custom tip amount in ${PAYMENT_CURRENCY}`}
+          value={customLocal}
+          onChange={(e) => handleCustomChange(e.target.value)}
+        />
+        {customValid && (
+          <span className="chip-coin" style={{ flex: "none" }}>
+            <Icon n="coin" s={13} />
+            {Math.round(
+              toLocalAmount(customVal, PAYMENT_CURRENCY) / (ratePerCoin || FALLBACK_RATE_PER_COIN),
+            ).toLocaleString()}
+          </span>
+        )}
+      </div>
       <div className="row between muted t13" style={{ marginBottom: 12 }}>
         <span>Your balance</span>
         <span className="amber b7">{coinBalance.toLocaleString()} coins</span>
       </div>
       <button
         className="btn btn-grad btn-block"
-        disabled={transfer.isPending}
+        disabled={transfer.isPending || !canSend}
         onClick={send}
       >
         {transfer.isPending
           ? "Sending…"
           : short
             ? "Top up & send"
-            : `Send ${formatPrice(usd, PAYMENT_CURRENCY)} tip · ${coinAmount.toLocaleString()} coins`}
+            : canSend
+              ? `Send ${formatPrice(usd, PAYMENT_CURRENCY)} tip · ${coinAmount.toLocaleString()} coins`
+              : "Send tip"}
       </button>
     </>
   );
@@ -2117,6 +2256,124 @@ function PayoutModal() {
         {submitting
           ? "Requesting…"
           : `Withdraw ${n > 0 ? formatMoney(n, withdrawCurrency) : ""}`}
+      </button>
+    </>
+  );
+}
+
+// Real against POST finances/payments with purpose: "DEPOSIT" — confirmed
+// from finances/docs: InitiatePaymentRq's `purpose` is a plain string (no
+// enum, no role restriction anywhere in the spec), and TransactionType
+// already includes DEPOSIT alongside COIN_PURCHASE/SUBSCRIPTION/WITHDRAWAL —
+// reverify-button.tsx already treats it as a reverifiable payment type, it
+// just had no initiating flow anywhere until now. Unlike CoinsModal/
+// SubscribeModal there's no quote/rate endpoint for a deposit, so this
+// charges directly in the wallet's own currency (same reasoning
+// PayoutModal's withdrawCurrency already uses) rather than guessing at a
+// conversion nothing in the spec backs. Entry point is creator-only by this
+// app's own choice (studio/earnings.tsx, wallet.tsx's creator branch) since
+// a fan's wallet only ever needs coins (already covered by Buy Coins) — the
+// backend itself doesn't gate DEPOSIT to creators.
+function DepositModal() {
+  const { closeModal, toast } = useAppStore();
+  const { data: walletData } = useWallet();
+  const wallet = walletData?.data;
+  const currency = wallet?.currency || PAYMENT_CURRENCY;
+
+  const [amt, setAmt] = useState("");
+  const [provider, setProvider] = useState<"paystack" | "monnify">("paystack");
+
+  const n = parseFloat(amt || "0");
+  const canSubmit = n > 0;
+
+  const { phase, error, pay } = useCheckoutPayment(async () => {
+    toast(`${formatMoney(n, currency)} added to your wallet`, "ok");
+  });
+  const busy = phase === "initiating";
+
+  const handleFund = () => {
+    if (!canSubmit || busy) return;
+    pay({
+      amount: n,
+      currency,
+      provider,
+      purpose: "DEPOSIT",
+      description: "Wallet top-up",
+    }).then((opened) => {
+      if (opened) {
+        toast("Payment started — your balance updates once it's confirmed", "ok");
+        closeModal();
+      }
+    });
+  };
+
+  return (
+    <>
+      <div className="b7 t20" style={{ marginBottom: 4 }}>
+        Fund wallet
+      </div>
+      <div className="muted t13" style={{ marginBottom: 16 }}>
+        Available: {formatMoney(wallet?.availableBalance, currency)}
+      </div>
+
+      <label className="label" htmlFor="deposit-amount">
+        Amount ({currency})
+      </label>
+      <div className="row hair" style={{ padding: "0 14px", borderRadius: 14, marginBottom: 14 }}>
+        <input
+          id="deposit-amount"
+          className="input"
+          aria-label={`Amount in ${currency}`}
+          placeholder="0.00"
+          inputMode="decimal"
+          style={{ border: "none", background: "none" }}
+          value={amt}
+          disabled={busy}
+          onChange={(e) => setAmt(e.target.value.replace(/[^0-9.]/g, ""))}
+        />
+      </div>
+
+      {canSubmit && !busy && (
+        <>
+          <div className="muted t11 up" style={{ marginBottom: 6 }}>
+            Pay with
+          </div>
+          <div className="row gap8" style={{ marginBottom: 14 }}>
+            {PAYMENT_PROVIDERS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className="card row between"
+                aria-pressed={provider === p.id}
+                onClick={() => setProvider(p.id)}
+                style={{
+                  flex: 1,
+                  padding: "12px 14px",
+                  borderWidth: provider === p.id ? 2 : 1,
+                  borderColor: provider === p.id ? "var(--blue-ink)" : "var(--line)",
+                  background: provider === p.id ? "rgba(37,153,246,.1)" : "",
+                }}
+              >
+                <span className="b7 t14">{p.label}</span>
+                {provider === p.id && <Icon n="check" s={15} c="var(--blue-ink)" />}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {phase === "failed" && error && (
+        <div className="t13" style={{ marginBottom: 12, color: "var(--coral-ink)" }}>
+          {error}
+        </div>
+      )}
+
+      <button
+        className="btn btn-grad btn-block"
+        disabled={!canSubmit || busy}
+        onClick={handleFund}
+      >
+        {busy ? "Starting payment…" : `Fund wallet ${n > 0 ? formatMoney(n, currency) : ""}`}
       </button>
     </>
   );

@@ -40,7 +40,8 @@
 // frontend caller makes sense) and passes/purchases is wired somewhere in
 // the app:
 //   - payments initiate/verify + wallet/coin balance+history: CoinsModal,
-//     SubscribeModal, wallet.tsx, studio/earnings.tsx.
+//     SubscribeModal, DepositModal (purpose: "DEPOSIT" — a direct wallet
+//     top-up, no coins/subscription involved), wallet.tsx, studio/earnings.tsx.
 //   - coins/transfers (peer-to-peer): GiftModal, TipModal (re-based onto
 //     coins — see modals.tsx's comment on TipModal for why), LiveStreamPage's
 //     live-gift buttons.
@@ -274,11 +275,12 @@ export const usePaymentQuote = (
   creatorUsername: string | undefined,
   currency: string,
   bundleId?: string,
+  enabled = true,
 ) =>
   useGetData<{ data?: PaymentQuoteRs }>({
     url: `finances/payments/quote?creatorUsername=${encodeURIComponent(creatorUsername ?? "")}&currency=${encodeURIComponent(currency)}${bundleId ? `&bundleId=${encodeURIComponent(bundleId)}` : ""}`,
     queryKey: ["PaymentQuote", creatorUsername, currency, bundleId],
-    enabled: !!creatorUsername && !!currency,
+    enabled: enabled && !!creatorUsername && !!currency,
   });
 
 /** POST coins/transfers — real peer-to-peer coin movement (gifts/tips to a

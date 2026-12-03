@@ -93,7 +93,10 @@ export default function WalletPage() {
         </div>
         <div className="row gap10">
           {isCreator && (
-            <button className="btn btn-ghost" onClick={() => S.openModal("payout")}><Icon n="dollar" s={16} />Withdraw</button>
+            <>
+              <button className="btn btn-ghost" onClick={() => S.openModal("deposit")}><Icon n="plus" s={16} />Fund wallet</button>
+              <button className="btn btn-ghost" onClick={() => S.openModal("payout")}><Icon n="dollar" s={16} />Withdraw</button>
+            </>
           )}
           <button className="btn btn-coin" onClick={() => S.openModal("coins")}><Icon n="plus" s={16} />Buy coins</button>
         </div>
@@ -166,7 +169,7 @@ export default function WalletPage() {
                   <div className="col">
                     <span className="b6 t14">{t.narration || humanizeType(t.type)}</span>
                     <span className="muted t12">
-                      {[t.provider, t.status, t.createdDate ? new Date(t.createdDate).toLocaleString() : null]
+                      {[t.provider, t.createdDate ? new Date(t.createdDate).toLocaleString() : null]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
@@ -174,6 +177,9 @@ export default function WalletPage() {
                 </div>
                 <div className="col gap6" style={{ alignItems: "flex-end" }}>
                   <span className="b7 t14">{formatMoney(t.amount, t.currency)}</span>
+                  <span className={statusChipClass(t.status)} style={{ padding: "3px 8px", fontSize: 11 }}>
+                    {t.status ?? "Unknown"}
+                  </span>
                   {isReverifiable(t) && <ReverifyButton reference={t.reference as string} />}
                 </div>
               </div>

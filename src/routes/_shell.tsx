@@ -13,6 +13,7 @@ import { useFetchProfile } from "@/hooks/apiHooks";
 import { useAppSelector } from "@/services/hook";
 import { RootState } from "@/services/store";
 import { getFCMToken, syncFcmToken } from "@/services/firebase";
+import { useWallet } from "@/hooks/useFinance";
 
 /**
  * One account, two modes: Browse (fan) ⇄ Studio (creator). Route prefix decides
@@ -34,7 +35,12 @@ export default function AppLayout() {
   const myProfileData = myProfileQuery?.data?.data;
 
   // const authed = useAppStore((s) => s.authed);
-  const coins = useAppStore((s) => s.coins);
+  // Was useAppStore((s) => s.coins) — a local-only mock balance seeded to a
+  // fixed 12400 and only ever adjusted by local Gift/Tip spends (app-store.ts),
+  // never synced from the real account. GET finances/wallet's coinBalance is
+  // the real figure (same field wallet.tsx's own "Coin balance" card reads).
+  const { data: walletData } = useWallet();
+  const coins = walletData?.data?.coinBalance ?? 0;
   const profile = useAppStore((s) => s.profile);
   // Was useAppStore((s) => s.isCreator) — a local-only mock flag that only
   // ever flips true from clicking this exact "Become a creator" button

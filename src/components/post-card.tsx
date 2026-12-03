@@ -795,10 +795,21 @@ export function PostCard({
   const showPollResults = post.pollVotedIndex !== null || post.pollClosed;
   const pollTimeLeft = pollStatus(post.pollExpiresAt, post.pollClosed);
 
-  // View tracking, folded in from the old FeedPost wrapper.
+  // View tracking, folded in from the old FeedPost wrapper. Skipped for a
+  // post that's actually locked to this viewer (subscribers-only, not
+  // subscribed/unlocked/the author) — the backend rejects a view record for
+  // content you can't access ("This content is available to subscribers
+  // only"), and since this effect fires on every mount/refresh for any post
+  // sitting in view, that 403 was surfacing as an error toast on every
+  // refresh for a locked post sitting above the fold.
+  const isLocked = post.locked && !mine && !isSub && !isUnlocked;
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!rootRef.current || post.raw.viewers?.includes(userObject?.email ?? ""))
+    if (
+      !rootRef.current ||
+      isLocked ||
+      post.raw.viewers?.includes(userObject?.email ?? "")
+    )
       return;
     const observer = new IntersectionObserver(
       ([entry]) => {
@@ -941,11 +952,11 @@ export function PostCard({
          *  does the post's own author (mine) — a creator was otherwise shown
          *  the "Exclusive locked content / Subscribe" paywall on their own
          *  post, since mine was never part of this gate before. The PPV
-         *  "Unlock · N coins" path is a separate, still-local-only purchase
-         *  flow this card already had — kept for whenever the backend
-         *  actually sends a per-post price, but only shown when it does,
-         *  since post.price is never fabricated when it's genuinely absent. */}
-        {post.locked && !mine && !isSub && !isUnlocked ? (
+         *  "Unlock · N coins" path (real now — POST contents/{id}/unlock,
+         *  confirmed from content-mgt's swagger) only shows when the post
+         *  actually carries a coinPrice, since post.price is never
+         *  fabricated when it's genuinely absent. */}
+        {isLocked ? (
           <div className="locked" style={{ height: LOCKED_H }}>
             <Photo
               sizes={SIZES.feedCard}

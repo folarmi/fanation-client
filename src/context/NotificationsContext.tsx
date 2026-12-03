@@ -27,9 +27,7 @@
 // NEEDS CONFIRMATION before trusting this fully:
 //   1. The list endpoint URL itself (`notifications?email=...`) is
 //      unconfirmed to have changed alongside the response shape — kept
-//      as-is since nothing said otherwise. Page envelope handled
-//      defensively (flat array per page, or a {content:[...]} wrapper)
-//      since which one this new system uses isn't confirmed either.
+//      as-is since nothing said otherwise.
 //   2. `onMessageListener` — imported from "@/services/firebase" below. The
 //      old project had this in "@/oauth/firebaseConfig". If this project's
 //      firebase.ts doesn't export it yet, it needs adding there (same shape:
@@ -49,7 +47,7 @@ import { useGetData, useInfiniteGetData } from "@/hooks/api/use-api";
 import { useAppSelector } from "@/services/hook";
 import type { RootState } from "@/services/store";
 import { useAppStore } from "@/lib/core";
-import { onMessageListener } from "@/services/firebase";
+import { subscribeToMessages } from "@/services/firebase";
 import api from "@/services/axios";
 
 /** Real shape, confirmed from an actual payload. Only "MONETIZATION" and
@@ -122,10 +120,22 @@ export const NotificationsProvider = ({
     enabled: !!userObject?.email,
   });
 
+  // getNextPageParam (useInfiniteGetData, shared by every other paginated
+  // list in this app) reads the Page metadata off `lastPage.data` — the
+  // same `{data: {content, last, number, totalPages}}` envelope every other
+  // service here uses (confirmed e.g. wallet/transactions, contents). This
+  // used to flatten off `page?.content` directly instead, which — if
+  // notifications-service follows that same, otherwise-universal envelope
+  // (there's nothing to suggest it invented a third shape of its own) —
+  // would read the real list from the wrong nesting level and silently
+  // render empty on every page while pagination state itself kept working
+  // fine. `.data.content` is now tried first; the old bare-array/`.content`
+  // shapes stay as fallbacks in case a real payload ever proves otherwise.
   const notifications: NotificationItem[] = useMemo(
     () =>
       data?.pages?.flatMap(
-        (page: any) => (Array.isArray(page) ? page : (page?.content ?? [])) ?? [],
+        (page: any) =>
+          (Array.isArray(page) ? page : (page?.data?.content ?? page?.content)) ?? [],
       ) ?? [],
     [data],
   );
@@ -233,28 +243,35 @@ export const NotificationsProvider = ({
     [toast, refetch],
   );
 
-  // Recursive listener, carried over as-is from the old project: each call
-  // to onMessageListener() resolves once, so the next one is queued
-  // immediately after, and again after an error (with a short backoff).
+  // Was a recursive onMessageListener()-resolves-once-then-requeue loop
+  // carried over from the old project, treating onMessage as a one-shot API
+  // when it isn't — it already fires on every incoming message on its own.
+  // That pattern re-registered a brand new onMessage listener on the SDK
+  // after every single push received (the old one was never unsubscribed,
+  // just left to resolve into a no-op), so a long-lived tab accumulated one
+  // extra permanent listener per notification. subscribeToMessages wraps
+  // onMessage directly and hands back its real unsubscribe, torn down here
+  // like any other effect subscription — one listener, for the life of this
+  // provider, no leak.
   useEffect(() => {
-    let isListening = true;
+    let unsubscribe: (() => void) | undefined;
+    let cancelled = false;
 
-    const setupListener = () => {
-      if (!isListening) return;
-      onMessageListener()
-        .then((payload: any) => {
-          handleIncomingMessage(payload);
-          setupListener();
-        })
-        .catch((err: unknown) => {
-          console.error("Error receiving FCM notification:", err);
-          if (isListening) setTimeout(setupListener, 1000);
-        });
-    };
+    subscribeToMessages((payload) => handleIncomingMessage(payload as any))
+      .then((unsub) => {
+        if (cancelled) {
+          unsub();
+          return;
+        }
+        unsubscribe = unsub;
+      })
+      .catch((err: unknown) => {
+        console.error("Error subscribing to FCM messages:", err);
+      });
 
-    setupListener();
     return () => {
-      isListening = false;
+      cancelled = true;
+      unsubscribe?.();
     };
   }, [handleIncomingMessage]);
 

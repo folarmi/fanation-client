@@ -40,10 +40,6 @@ export interface AppState {
     avatarUrl?: string;
     coverUrl?: string;
   };
-  // wallet — coins is only the last leg of PpvModal's still-mocked per-post
-  // unlock now (see spend()'s comment); every other wallet number in the
-  // app reads the real finances/wallet + finances/coins/balance instead.
-  coins: number;
   // engagement
   liked: Record<string, boolean>;
   saved: Record<string, boolean>;
@@ -88,7 +84,6 @@ export interface AppState {
   ): void;
   openModal(t: ModalState["t"], d?: unknown): void;
   closeModal(): void;
-  spend(amt: number): boolean;
   toggleLike(id: string): void;
   toggleSave(id: string): void;
   vote(id: string, ix: number): void;
@@ -150,7 +145,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
     interest: "",
     bio: "",
   },
-  coins: 12400,
   liked: {},
   /* An account that has been used has history. Collections opening on its own
      empty state is technically correct and reads as a broken page, so the demo
@@ -228,21 +222,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
   openModal: (t, d) => set({ modal: { t, d } }),
   closeModal: () => set({ modal: null }),
 
-  // POST /wallet/spend — only PpvModal's per-post unlock still calls this
-  // (no real content-linked spend endpoint exists; see useFinance.ts's file
-  // header). Everything else that used to spend local mock coins (gifts,
-  // tips, coin purchases, live-stream gifting) now moves real coins via
-  // finances/coins/transfers or finances/payments instead.
-  spend: (amt) => {
-    const { coins, toast } = get();
-    if (coins < amt) {
-      toast("Not enough coins — top up your wallet to continue", "err");
-      return false;
-    }
-    set((s) => ({ coins: s.coins - amt }));
-    return true;
-  },
-
   // POST /posts/:id/like
   toggleLike: (id) =>
     set((s) => ({ liked: { ...s.liked, [id]: !s.liked[id] } })),
@@ -264,11 +243,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
     get().toast("Vote recorded", "ok");
   },
 
-  // POST /purchases (PPV)
+  // Real unlock is POST contents/{id}/unlock (PpvModal, via
+  // useUnlockContent) — the backend charges coinPrice server-side, so this
+  // just flips the local flag that gates the paywall UI once that call has
+  // already succeeded. No local spend() here: the real coin balance comes
+  // from finances/coins/balance, not this store.
   unlockPost: (p) => {
-    if (!get().spend(p.price ?? 150)) return false;
     set((s) => ({ unlocked: { ...s.unlocked, [p.id]: true } }));
-    get().toast("Content unlocked 🔓", "ok");
     return true;
   },
 

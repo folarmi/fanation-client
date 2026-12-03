@@ -6,15 +6,18 @@
 // backing field anywhere in the spec — WalletRs has no per-category split —
 // so it's replaced with the real wallet summary instead of a guess.
 //
-// "Withdraw" stays wired to the old PayoutModal, deliberately untouched:
-// there is no payout/withdrawal endpoint in the finance-service spec yet.
+// "Fund wallet" (POST finances/payments, purpose: "DEPOSIT") lets a creator
+// top up their available balance directly — confirmed from finances/docs:
+// DEPOSIT is a real TransactionType the spec already supports (reverify-
+// button.tsx already treats it as reverifiable), it just had no initiating
+// UI anywhere before this. See DepositModal in components/modals.tsx.
 
 import { useAppStore } from "@/lib/core";
 import { Icon } from "@/lib/ui";
 import { useWallet, useWalletTransactions, type TransactionRs } from "@/hooks/useFinance";
 import { InfiniteLoader } from "@/components/infinite-loader";
 import { ReverifyButton, isReverifiable } from "@/components/reverify-button";
-import { formatMoney } from "@/utils/helper";
+import { formatMoney, statusChipClass } from "@/utils/helper";
 
 function humanizeType(type?: string) {
   if (!type) return "Transaction";
@@ -46,10 +49,16 @@ export default function EarningsPage() {
           <h1 className="display t32">Earnings</h1>
           <span className="muted">Your wallet balance and transaction history.</span>
         </div>
-        <button className="btn btn-grad" onClick={() => S.openModal("payout")}>
-          <Icon n="dollar" s={16} />
-          Withdraw
-        </button>
+        <div className="row gap10">
+          <button className="btn btn-ghost" onClick={() => S.openModal("deposit")}>
+            <Icon n="plus" s={16} />
+            Fund wallet
+          </button>
+          <button className="btn btn-grad" onClick={() => S.openModal("payout")}>
+            <Icon n="dollar" s={16} />
+            Withdraw
+          </button>
+        </div>
       </div>
       <div className="grid grail-14 gap16">
         <div className="card" style={{ padding: 22 }}>
@@ -99,7 +108,7 @@ export default function EarningsPage() {
                 <div className="col">
                   <span className="b6 t14">{t.narration || humanizeType(t.type)}</span>
                   <span className="muted t12">
-                    {[t.provider, t.status, t.createdDate ? new Date(t.createdDate).toLocaleString() : null]
+                    {[t.provider, t.createdDate ? new Date(t.createdDate).toLocaleString() : null]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
@@ -107,6 +116,9 @@ export default function EarningsPage() {
               </div>
               <div className="col gap6" style={{ alignItems: "flex-end" }}>
                 <span className="b7 t14">{formatMoney(t.amount, t.currency)}</span>
+                <span className={statusChipClass(t.status)} style={{ padding: "3px 8px", fontSize: 11 }}>
+                  {t.status ?? "Unknown"}
+                </span>
                 {isReverifiable(t) && <ReverifyButton reference={t.reference as string} />}
               </div>
             </div>

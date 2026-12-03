@@ -385,7 +385,7 @@
 // be dropped inside a modal.
 
 import { useEffect, useRef, useState } from "react";
-import { Avatar } from "@/lib/ui";
+import { Avatar, Icon } from "@/lib/ui";
 import { useCustomMutation } from "@/hooks/api/use-api";
 import { useUploadFiles } from "@/hooks/useUploadFiles"; // port from the old project if it isn't in the new one yet
 import { getMediaType } from "@/utils/helper";
@@ -457,13 +457,15 @@ export function PostComposer({
   const [scheduling, setScheduling] = useState(initialScheduling);
   const [eventDate, setEventDate] = useState(""); // "YYYY-MM-DD", local
   const [eventTime, setEventTime] = useState(""); // "HH:mm", local
-  // Real field on CreateContent (accessType: FREE | PAID — confirmed from
-  // content-mgt's swagger docs). PostCard already gates locked content on
-  // this exact field for viewing; this is the write side. No per-post price
-  // or preview-duration field exists on this backend yet — PAID just means
-  // "subscribers only", not a priced PPV unlock, so there's nothing else to
-  // collect here.
+  // Real fields on CreateContent (confirmed from content-mgt's swagger
+  // docs): accessType: FREE | PAID, plus coinPrice: number for PAID posts —
+  // the backend team confirmed PPV unlock reuses this same create-post
+  // endpoint, just with accessType "PAID" and a coin rate set. PostCard
+  // already gates locked content on accessType and shows an "Unlock · N
+  // coins" button whenever a post carries a price; this is the write side
+  // that actually sets one.
   const [accessType, setAccessType] = useState<"FREE" | "PAID">("FREE");
+  const [coinPrice, setCoinPrice] = useState("");
   const { files, addFiles, removeFile, clear, totalMB } = useFileQueue();
   // Set synchronously right before a draft mutate() call and read back in
   // the mutation's own callbacks — a ref rather than state so there's no
@@ -533,8 +535,15 @@ export function PostComposer({
 
   const busy = createPost.isPending || isUploading;
   const scheduleReady = !scheduling || (!!eventDate && !!eventTime);
+  const coinPriceNum = Number(coinPrice);
+  const coinPriceReady =
+    accessType !== "PAID" ||
+    (coinPrice.trim() !== "" && Number.isFinite(coinPriceNum) && coinPriceNum > 0);
   const canPost =
-    (text.trim().length > 0 || files.length > 0) && scheduleReady && !busy;
+    (text.trim().length > 0 || files.length > 0) &&
+    scheduleReady &&
+    coinPriceReady &&
+    !busy;
 
   const submit = async (opts?: { asDraft?: boolean }) => {
     const asDraft = !!opts?.asDraft;
@@ -543,6 +552,11 @@ export function PostComposer({
       return;
     }
     if (busy) return;
+
+    if (accessType === "PAID" && !asDraft && !coinPriceReady) {
+      notify.error("Set a coin price for viewers to unlock this post");
+      return;
+    }
 
     let scheduledFor: string | null = null;
     if (scheduling && !asDraft) {
@@ -564,6 +578,7 @@ export function PostComposer({
       mentions: mentionIds,
       scheduledFor,
       accessType,
+      coinPrice: accessType === "PAID" ? coinPriceNum : undefined,
       // Real field on CreateContent. A draft is published:false with no
       // scheduledFor; a scheduled post is published:false WITH one (the
       // backend presumably flips it true once that time arrives, matching
@@ -734,10 +749,28 @@ export function PostComposer({
               aria-checked={accessType === t}
               onClick={() => setAccessType(t)}
             >
-              {t === "FREE" ? "Free" : "Subscribers only"}
+              {t === "FREE" ? "Free" : "Pay-per-view"}
             </button>
           ))}
         </div>
+        {accessType === "PAID" && (
+          <div className="row gap8" style={{ marginTop: 8, alignItems: "center" }}>
+            <Icon n="coin" s={16} c="var(--amber-ink)" />
+            <input
+              type="number"
+              min={1}
+              step={1}
+              inputMode="numeric"
+              className="input"
+              style={{ maxWidth: 140 }}
+              placeholder="Coin price"
+              aria-label="Coin price to unlock this post"
+              value={coinPrice}
+              onChange={(e) => setCoinPrice(e.target.value)}
+            />
+            <span className="muted t12">coins to unlock</span>
+          </div>
+        )}
       </div>
 
       {/* The toolbar's 4 icons plus up to 3 text buttons (allowDraft adds a

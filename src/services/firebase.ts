@@ -129,18 +129,23 @@ export async function removeFcmToken(): Promise<void> {
   }
 }
 
-export const onMessageListener = async (): Promise<MessagePayload | null> => {
+/** A persistent foreground-message subscription — `onMessage` itself already
+ *  fires on every incoming message, it's not a one-shot API. The previous
+ *  `onMessageListener` (kept below for compatibility, unused now) wrapped it
+ *  in a Promise that resolved on the first message and had to be re-armed by
+ *  the caller afterward; each re-arm called `onMessage(...)` again without
+ *  ever unsubscribing the prior one, so a long-lived session accumulated one
+ *  extra permanent SDK listener per push notification received. Returns the
+ *  real unsubscribe function — callers tear it down in their own effect
+ *  cleanup instead of a manual isListening flag. Resolves to a no-op if
+ *  messaging isn't supported in this browser, so callers can treat the
+ *  return value uniformly either way. */
+export const subscribeToMessages = async (
+  onMessageReceived: (payload: MessagePayload) => void,
+): Promise<() => void> => {
   const messaging = await getMessagingInstance();
-
-  if (!messaging) {
-    return null;
-  }
-
-  return new Promise((resolve) => {
-    onMessage(messaging, (payload) => {
-      resolve(payload);
-    });
-  });
+  if (!messaging) return () => {};
+  return onMessage(messaging, onMessageReceived);
 };
 
 export default firebaseApp;
